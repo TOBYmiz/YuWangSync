@@ -1246,7 +1246,7 @@ internal sealed partial class MainWindow : Window
 
     private async Task RefreshAsync()
     {
-        if (_currentFolder is null) await LoadDiskTreeAsync(GetCurrentNodePath());
+        if (_currentFolder is null || Client is { IsLoggedIn: false }) await LoadDiskTreeAsync(GetCurrentNodePath());
         else await RefreshCurrentFolderAsync();
     }
 
@@ -1260,7 +1260,7 @@ internal sealed partial class MainWindow : Window
         if (_busyNow || _isClosed) return;
         TraceUiStage("开始加载磁盘树，检查登录状态");
         var client = Client;
-        if (client is null || !client.IsLoggedIn)
+        if (client is null || (!client.IsLoggedIn && client.RecoverSessionAsync is null))
         {
             TraceUiStage("会话不可用，跳过磁盘树请求");
             UpdateAccountState();
@@ -1272,6 +1272,8 @@ internal sealed partial class MainWindow : Window
         _infoBar.IsOpen = false;
         await RunBusyAsync("正在加载云端磁盘…", async () =>
         {
+            if (!client.IsLoggedIn && !await Program.EnsureSessionAsync(userInitiated: true))
+                throw new IOException("登录未完成，请刷新后重试。");
             TraceUiStage("等待磁盘树响应");
             _diskTree = await client.FetchDiskTreeAsync(_config.RootContainerTypeId);
             if (_isClosed) return;

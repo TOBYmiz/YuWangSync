@@ -1067,7 +1067,8 @@ internal static class Program
                 Log.Information("尝试交互登录（第 {Attempt}/{Max} 次）", attempt, maxAttempts);
                 try
                 {
-                    ok = await _client.LoginInteractivelyAsync(captchaPath, readCode);
+                    ok = await _client.LoginInteractivelyAsync(captchaPath, readCode)
+                        && await _client.CheckSessionAsync(_ctx.RootContainerTypeId);
                 }
                 catch (OperationCanceledException) when (_cts.IsCancellationRequested) { throw; }
                 catch (Exception ex)
@@ -1090,6 +1091,7 @@ internal static class Program
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
             or System.ComponentModel.Win32Exception or InvalidOperationException or InvalidDataException)
         { Log.Warning("本次登录的会话凭据未能保存，下次启动可能需要验证码"); }
+        _client.RecoverSessionAsync = EnsureSessionAsync;
         Log.Information("登录成功");
         if (_accountSwitchRestart) WinUiUiHost.ReportAccountSwitch("正在创建同步目录…", 80);
 
@@ -1824,7 +1826,13 @@ internal static class Program
     /// </summary>
     private static async Task<bool> FetchAndStoreDiskTreeAsync()
     {
-        var tree = await _client!.FetchDiskTreeAsync(_ctx.RootContainerTypeId);
+        List<DiskTreeNode> tree;
+        try { tree = await _client!.FetchDiskTreeAsync(_ctx.RootContainerTypeId); }
+        catch (Exception ex) when (ex is IOException or HttpRequestException)
+        {
+            Log.Warning(ex, "磁盘树刷新未完成，保留缓存");
+            tree = [];
+        }
         if (tree.Count == 0)
         {
             // 拉取为空（HTML 解析失败或会话异常）：DB 已有缓存树则沿用，避免网络抖动把好数据冲掉
@@ -2357,6 +2365,64 @@ internal static class Program
     }
 
     /// <summary>后台 session 续期检测</summary>
+    private static readonly object SessionLock = new();
+    private static Task<bool>? _sessionCheck;
+    private static long _nextPrompt;
+
+    // Share one probe and one prompt across the timer, Explorer and the browser.
+    private static Task<bool> EnsureSessionAsync() => EnsureSessionAsync(userInitiated: false);
+
+    internal static Task<bool> EnsureSessionAsync(bool userInitiated)
+    {
+        lock (SessionLock)
+        {
+            if (_sessionCheck is { IsCompleted: false }) return _sessionCheck;
+            if (!userInitiated && Environment.TickCount64 < _nextPrompt) return Task.FromResult(false);
+            _sessionCheck = Task.Run(async () =>
+            {
+                var valid = await CheckOrLoginAsync();
+                lock (SessionLock) _nextPrompt = valid ? 0 : Environment.TickCount64 + 60_000;
+                return valid;
+            });
+            return _sessionCheck;
+        }
+    }
+
+    private static async Task<bool> CheckOrLoginAsync()
+    {
+        var client = _client!;
+        var ct = _cts.Token;
+        if (await client.CheckSessionAsync(_ctx.RootContainerTypeId)) return true;
+        Log.Warning("会话已失效，需重新输入验证码");
+        if (_quiet) return false;
+
+        // Keep the challenge cookie isolated from background requests until verified.
+        using var login = new YuWangClient(client.Server, client.Username, client.Password,
+            msg => Log.Information("{Msg}", msg), _ctx.HttpRequestTimeoutSeconds, _ctx.DownloadTimeoutMinutes, ct);
+        var path = AppPaths.ResolveDataPath("captcha.png");
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var image = await login.RefreshLoginCaptchaAsync();
+            await File.WriteAllBytesAsync(path, image, ct);
+            string code;
+            try
+            {
+                code = await (_console ? Task.Run(ReadCaptchaCodeFromConsole) : TrayHost.PromptCaptchaAsync(path)).WaitAsync(ct);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
+            if (!await login.SubmitLoginCaptchaAsync(code) || !await login.CheckSessionAsync(_ctx.RootContainerTypeId)
+                || login.CurrentSessionId is not { Length: > 0 } sid) continue;
+            ct.ThrowIfCancellationRequested();
+            client.SetSession(sid);
+            if (!await client.CheckSessionAsync(_ctx.RootContainerTypeId)) return false;
+            try { SaveAccountSession(client.Username, client); }
+            catch (Exception ex) { Log.Warning(ex, "刷新后的会话未能保存"); }
+            Log.Information("验证码登录已刷新");
+            return true;
+        }
+        return false;
+    }
+
     private static async Task SessionWatcherAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -2364,18 +2430,17 @@ internal static class Program
             try
             {
                 await Task.Delay(TimeSpan.FromMinutes(_ctx.SessionCheckIntervalMinutes), ct);
-                var alive = await _client!.CheckSessionAsync(_ctx.RootContainerTypeId);
+                var alive = await EnsureSessionAsync();
                 if (!alive)
                 {
                     Log.Warning("session 失效，请重新登录");
-                    // MVP 不自动重登，让用户重启程序
                 }
                 else
                 {
                     Log.Information("session 续期检查通过");
                 }
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex)
             {
                 Log.Warning(ex, "session 续期检测异常");
