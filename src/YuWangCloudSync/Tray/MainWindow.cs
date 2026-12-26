@@ -226,7 +226,9 @@ internal sealed partial class MainWindow : Window
     private Button? _sizeSortHeader;
     private readonly ListView _items = new()
     {
-        SelectionMode = ListViewSelectionMode.Single,
+        // Normal clicks remain single-select; Shift/Ctrl can extend the selection
+        // before the first modifier selection promotes the list to checkbox mode.
+        SelectionMode = ListViewSelectionMode.Extended,
         IsMultiSelectCheckBoxEnabled = false,
         Margin = new Thickness(ListHorizontalMargin, 0, ListHorizontalMargin, 4),
     };
@@ -337,6 +339,7 @@ internal sealed partial class MainWindow : Window
     private readonly Dictionary<TreeViewNode, NavigationNodeKind> _nodeKinds = [];
     private readonly Dictionary<(ulong Disk, ulong Item), string> _downloadedPaths = [];
     private ListViewItem? _dragSourceRow;
+    private bool _modifierSelectionPromotionQueued;
     private const string BrowserDragSource = "YuWangCloudSync.CloudBrowser";
     private readonly Dictionary<(string Extension, int PixelSize), Task<ImageSource?>> _systemFileIconTasks = [];
     private readonly Dictionary<int, Task<ImageSource?>> _systemFolderIconTasks = [];
@@ -1944,14 +1947,20 @@ internal sealed partial class MainWindow : Window
 
     private void SetCheckboxSelectionEnabled(bool enabled)
     {
-        // SelectedItems is read-only in Single mode. Capture the old selection before
-        // changing modes, then restore it through SelectedItem instead of clearing that vector.
-        var first = _items.SelectionMode == ListViewSelectionMode.Single
-            ? _items.SelectedItem
-            : _items.SelectedItems.OfType<ListViewItem>().FirstOrDefault();
-        _items.SelectionMode = enabled ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Single;
+        var selected = _items.SelectionMode == ListViewSelectionMode.Single
+            ? (_items.SelectedItem is ListViewItem row ? new[] { row } : Array.Empty<ListViewItem>())
+            : _items.SelectedItems.OfType<ListViewItem>().ToArray();
+        _items.SelectionMode = enabled ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
         _items.IsMultiSelectCheckBoxEnabled = enabled;
-        if (first is not null) _items.SelectedItem = first;
+        _items.SelectedItems.Clear();
+        if (enabled)
+        {
+            foreach (var row in selected) _items.SelectedItems.Add(row);
+        }
+        else if (selected.Length > 0)
+        {
+            _items.SelectedItem = selected[0];
+        }
         UpdateColumnsHeaderMargin();
         UpdateCommandStates();
     }
@@ -2030,7 +2039,8 @@ internal sealed partial class MainWindow : Window
             _items.ItemsSource = rows;
             if (selected is not null)
                 foreach (var row in rows.Where(row => selected.Contains(row.Tag)))
-                    if (_items.SelectionMode == ListViewSelectionMode.Multiple) _items.SelectedItems.Add(row);
+                    if (_items.SelectionMode is ListViewSelectionMode.Multiple or ListViewSelectionMode.Extended)
+                        _items.SelectedItems.Add(row);
                     else { _items.SelectedItem = row; break; }
         }
         finally { _replacingFileRows = false; }
@@ -2670,6 +2680,20 @@ internal sealed partial class MainWindow : Window
         });
     }
 
+    private void QueueModifierSelectionPromotion()
+    {
+        if (_modifierSelectionPromotionQueued) return;
+        _modifierSelectionPromotionQueued = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _modifierSelectionPromotionQueued = false;
+            if (_isClosed || _busyNow || _multiSelect.IsChecked == true
+                || _items.SelectionMode != ListViewSelectionMode.Extended)
+                return;
+            _multiSelect.IsChecked = true;
+        });
+    }
+
     private void RunContextMenu(Action action)
     {
         try { action(); }
@@ -2850,7 +2874,12 @@ internal sealed partial class MainWindow : Window
         // Preserve Ctrl/Shift click selection; starting a drag resolves its source separately.
         var modifiers = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
             | InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
-        if (modifiers.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+        if (modifiers.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+        {
+            if (_multiSelect.IsChecked != true && _items.SelectionMode == ListViewSelectionMode.Extended)
+                QueueModifierSelectionPromotion();
+            return;
+        }
         SelectDragSource(row);
         QueueDragPreparation();
     }
