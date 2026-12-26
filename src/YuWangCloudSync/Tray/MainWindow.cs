@@ -1948,7 +1948,7 @@ internal sealed partial class MainWindow : Window
     private void SetCheckboxSelectionEnabled(bool enabled)
     {
         var selected = _items.SelectionMode == ListViewSelectionMode.Single
-            ? (_items.SelectedItem is ListViewItem row ? new[] { row } : Array.Empty<ListViewItem>())
+            ? (_items.SelectedItem is ListViewItem selectedRow ? new[] { selectedRow } : Array.Empty<ListViewItem>())
             : _items.SelectedItems.OfType<ListViewItem>().ToArray();
         _items.SelectionMode = enabled ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
         _items.IsMultiSelectCheckBoxEnabled = enabled;
