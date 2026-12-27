@@ -26,12 +26,47 @@ internal sealed partial class MainWindow
     }
 
     private Marquee? _marquee;
+    private ScrollViewer? _fileVerticalScroll;
+    private long _scrollHeightToken;
+
+    private void AttachFileScrollViewer()
+    {
+        DetachFileScrollViewer();
+        for (DependencyObject? node = _items.ItemsPanelRoot; node is not null && node != _items;
+             node = VisualTreeHelper.GetParent(node))
+        {
+            if (Project<ScrollViewer>(node) is not { } scroll) continue;
+            _fileVerticalScroll = scroll;
+            _scrollHeightToken = scroll.RegisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty,
+                (_, _) => UpdateVerticalScrollMode(scroll));
+            UpdateVerticalScrollMode(scroll);
+            break;
+        }
+    }
+
+    private void DetachFileScrollViewer()
+    {
+        EndMarquee(cancel: true);
+        _fileVerticalScroll?.UnregisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, _scrollHeightToken);
+        _fileVerticalScroll = null;
+    }
+
+    private static void UpdateVerticalScrollMode(ScrollViewer scroll)
+    {
+        var mode = scroll.ScrollableHeight > 0 ? ScrollMode.Enabled : ScrollMode.Disabled;
+        if (scroll.VerticalScrollMode != mode) scroll.VerticalScrollMode = mode;
+    }
     private readonly Canvas _marqueeLayer = new() { IsHitTestVisible = false };
     private readonly Border _marqueeBox = new()
     {
         Style = WinUiUiHost.GetStyleResource("YuWangDropTargetStyle"),
         BorderThickness = new Thickness(1),
-        Child = new Border { Style = WinUiUiHost.GetStyleResource("YuWangMarqueeFillStyle") },
+        CornerRadius = new CornerRadius(8),
+        Child = new Border
+        {
+            Style = WinUiUiHost.GetStyleResource("YuWangMarqueeFillStyle"),
+            CornerRadius = new CornerRadius(7),
+        },
         Visibility = Visibility.Collapsed,
     };
     private readonly DispatcherTimer _marqueeTimer = new() { Interval = TimeSpan.FromMilliseconds(32) };
@@ -50,7 +85,7 @@ internal sealed partial class MainWindow
         {
             if (_marquee is not { } drag || drag.Pointer.PointerId != args.Pointer.PointerId) return;
             var point = args.GetCurrentPoint(_marqueeLayer);
-            if (!point.Properties.IsLeftButtonPressed) { EndMarquee(cancel: true); return; }
+            if (!IsMarqueePressed(args.Pointer, point)) { EndMarquee(cancel: true); return; }
             drag.Current = point.Position;
             UpdateMarquee(drag);
             args.Handled = true;
@@ -59,7 +94,7 @@ internal sealed partial class MainWindow
         {
             if (_marquee is not { } drag || drag.Pointer.PointerId != args.Pointer.PointerId) return;
             var point = args.GetCurrentPoint(_marqueeLayer);
-            if (point.Properties.IsLeftButtonPressed) return;
+            if (IsMarqueePressed(args.Pointer, point)) return;
             drag.Current = point.Position;
             UpdateMarquee(drag);
             EndMarquee(cancel: false);
@@ -77,7 +112,7 @@ internal sealed partial class MainWindow
         {
             if (_marquee is not { Active: true } drag) return;
             var distance = drag.Current.Y - Math.Clamp(drag.Current.Y, 16, Math.Max(16, _items.ActualHeight - 16));
-            if (distance != 0)
+            if (distance != 0 && drag.Scroll.ScrollableHeight > 0)
                 drag.Scroll.ChangeView(null, Math.Clamp(drag.Scroll.VerticalOffset + Math.Clamp(distance, -36, 36),
                     0, drag.Scroll.ScrollableHeight), null, true);
             UpdateMarquee(drag);
@@ -89,20 +124,25 @@ internal sealed partial class MainWindow
         if (_marquee?.Pointer.PointerId == args.Pointer.PointerId) EndMarquee(cancel: true);
     }
 
+    private static bool IsMarqueePressed(Pointer pointer, PointerPoint point) => pointer.PointerDeviceType == PointerDeviceType.Touch
+        ? point.IsInContact : point.Properties.IsLeftButtonPressed;
+
     private void BeginMarquee(object sender, PointerRoutedEventArgs args)
     {
-        if (_marquee is not null || _busyNow || _isClosed || _outboundDragActive || IsContactPointer(args.Pointer)
-            || _items.Items.Count == 0 || _dragSourceRow is not null || _currentFolder is null) return;
+        if (_marquee is not null || _busyNow || _isClosed || _outboundDragActive || _touchDragging
+            || args.Pointer.PointerDeviceType == PointerDeviceType.Pen || _items.Items.Count == 0 || _currentFolder is null) return;
         var point = args.GetCurrentPoint(_marqueeLayer);
-        if (!point.Properties.IsLeftButtonPressed || point.Position.Y < 0 || point.Position.Y > _marqueeLayer.ActualHeight) return;
+        if (!IsMarqueePressed(args.Pointer, point) || point.Position.Y < 0 || point.Position.Y > _marqueeLayer.ActualHeight) return;
         for (var node = args.OriginalSource as DependencyObject; node is not null && node != _fileSurface;
              node = VisualTreeHelper.GetParent(node))
             if (Project<ScrollBar>(node) is not null || Project<ListViewItem>(node) is not null) return;
-        ScrollViewer? scroll = null;
-        for (DependencyObject? node = _items.ItemsPanelRoot; node is not null && node != _items;
-             node = VisualTreeHelper.GetParent(node))
-            if ((scroll = Project<ScrollViewer>(node)) is not null) break;
-        if (scroll is null || !_fileSurface.CapturePointer(args.Pointer)) return;
+        if (_fileVerticalScroll is null) AttachFileScrollViewer();
+        if (_fileVerticalScroll is not { } scroll) return;
+        if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch)
+            _items.ItemsPanelRoot.CancelDirectManipulations();
+        if (!_fileSurface.CapturePointer(args.Pointer)) return;
+        _dragIntentTimer.Stop();
+        _dragSourceRow = null;
         _fileSelectionGesture = null;
         var start = point.Position;
         var bounds = MarqueeBoundary(start.Y);
@@ -134,7 +174,8 @@ internal sealed partial class MainWindow
         var current = drag.Current;
         if (!drag.Active)
         {
-            if (Math.Abs(current.X - drag.Start.X) < 4 && Math.Abs(current.Y - startY) < 4) return;
+            var threshold = drag.Pointer.PointerDeviceType == PointerDeviceType.Touch ? 8 : 4;
+            if (Math.Abs(current.X - drag.Start.X) < threshold && Math.Abs(current.Y - startY) < threshold) return;
             drag.Active = true;
             _marqueeBox.Visibility = Visibility.Visible;
             _marqueeTimer.Start();
@@ -151,7 +192,7 @@ internal sealed partial class MainWindow
         var end = MarqueeBoundary(Math.Clamp(current.Y, 0, _items.ActualHeight));
         var first = current.Y >= startY ? drag.First : end.First;
         var last = current.Y >= startY ? end.Last : drag.Last;
-        if (right <= ListHorizontalMargin || left >= ListHorizontalMargin + _items.ActualWidth || current.Y == startY)
+        if (right <= ListHorizontalMargin || left >= ListHorizontalMargin + _fileRowWidth || current.Y == startY)
             last = -1;
         var control = SelectionKeyDown(VirtualKey.Control);
         var shift = SelectionKeyDown(VirtualKey.Shift);

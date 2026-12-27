@@ -211,7 +211,7 @@ internal sealed partial class MainWindow : Window
     private readonly Grid _fileSurface = new();
     private readonly ScrollViewer _fileScroller = new()
     {
-        HorizontalScrollMode = ScrollMode.Enabled,
+        HorizontalScrollMode = ScrollMode.Disabled,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
         VerticalScrollMode = ScrollMode.Disabled,
         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -220,7 +220,8 @@ internal sealed partial class MainWindow : Window
     private readonly double[] _fileColumnWidths = [0, 62, 140, 110, 90];
     private static readonly double[] MinimumFileColumnWidths = [160, 46, 100, 90, 70];
     private static readonly double[] MaximumFileColumnWidths = [1600, 200, 480, 640, 400];
-    private readonly List<Grid> _fileRows = [];
+    private readonly List<(Grid Cells, ListViewItem Container)> _fileRows = [];
+    private double _fileRowWidth;
     private readonly List<SortHeader> _sortHeaders = [];
     private Button? _nameSortHeader;
     private Button? _sizeSortHeader;
@@ -726,14 +727,15 @@ internal sealed partial class MainWindow : Window
         _items.DoubleTapped += OnFileListDoubleTapped;
         _items.KeyDown += OnListKeyDown;
         _items.CanDragItems = false;
-        // Touch needs the list's own gesture recognizer: a vertical swipe still pans, while
-        // press-and-hold or a perpendicular swipe on a row becomes a drag. Mouse keeps the native path.
         _items.AddHandler(UIElement.PointerEnteredEvent,
-            new PointerEventHandler((_, args) => _items.CanDragItems = IsContactPointer(args.Pointer)),
+            new PointerEventHandler((_, args) => _items.CanDragItems = IsContactPointer(args.Pointer)
+                && (args.Pointer.PointerDeviceType != PointerDeviceType.Touch || _fileScroller.ScrollableWidth <= 0)),
             handledEventsToo: true);
         _items.DragItemsStarting += OnTouchDragItemsStarting;
-        // A horizontal swipe on a row must reach the list's drag recognizer instead of panning the columns.
         ScrollViewer.SetIsHorizontalScrollChainingEnabled(_items, false);
+        ScrollViewer.SetIsVerticalScrollChainingEnabled(_items, false);
+        _items.Loaded += (_, _) => AttachFileScrollViewer();
+        _items.Unloaded += (_, _) => DetachFileScrollViewer();
         _dragIntentTimer.Tick += (_, _) => CheckDragIntent();
         _dragProgressTimer.Tick += (_, _) => UpdateDragPreparationProgress();
         _touchDragTracker.Tick += (_, _) => PollTouchDragContact();
@@ -765,6 +767,12 @@ internal sealed partial class MainWindow : Window
         _fileSurface.Children.Add(_items);
         AttachMarquee();
         _fileScroller.Content = _fileSurface;
+        _fileScroller.RegisterPropertyChangedCallback(ScrollViewer.ScrollableWidthProperty, (_, _) =>
+        {
+            var overflow = _fileScroller.ScrollableWidth > 0;
+            _fileScroller.HorizontalScrollMode = overflow ? ScrollMode.Enabled : ScrollMode.Disabled;
+            ScrollViewer.SetIsHorizontalScrollChainingEnabled(_items, overflow);
+        });
         _fileScroller.SizeChanged += (_, _) => UpdateFileColumnWidths();
         Grid.SetRow(_fileScroller, 3);
         Grid.SetRowSpan(_fileScroller, 2);
@@ -1043,12 +1051,13 @@ internal sealed partial class MainWindow : Window
         grid.ColumnSpacing = FileColumnSpacing;
         for (var index = 0; index < _fileColumnWidths.Length; index++)
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(EffectiveFileColumnWidth(index)) });
-        if (!ReferenceEquals(grid, _columnsHeader)) _fileRows.Add(grid);
     }
 
-    private double FileColumnChromeWidth => ListHorizontalMargin * 2 + ItemContentLeftPadding
-        + ItemContentRightPadding + FileColumnSpacing * (_fileColumnWidths.Length - 1) + 20
+    private double FileRowChromeWidth => ItemContentLeftPadding
+        + ItemContentRightPadding + FileColumnSpacing * (_fileColumnWidths.Length - 1)
         + (_items.SelectionMode == ListViewSelectionMode.Multiple ? MultiSelectContentOffset : 0);
+
+    private double FileColumnChromeWidth => ListHorizontalMargin * 2 + FileRowChromeWidth + 20;
 
     private double EffectiveFileColumnWidth(int index) => index == 0 && _fileColumnWidths[0] == 0
         ? Math.Max(MinimumFileColumnWidths[0], _fileScroller.ActualWidth - FileColumnChromeWidth
@@ -1059,12 +1068,15 @@ internal sealed partial class MainWindow : Window
     {
         if (_isClosed || _columnsHeader.ColumnDefinitions.Count != _fileColumnWidths.Length) return;
         var widths = Enumerable.Range(0, _fileColumnWidths.Length).Select(EffectiveFileColumnWidth).ToArray();
-        _fileSurface.Width = Math.Max(_fileScroller.ActualWidth, widths.Sum() + FileColumnChromeWidth);
+        var columnsWidth = widths.Sum();
+        _fileRowWidth = columnsWidth + FileRowChromeWidth;
+        _fileSurface.Width = Math.Max(_fileScroller.ActualWidth, columnsWidth + FileColumnChromeWidth);
+        foreach (var row in _fileRows) row.Container.Width = _fileRowWidth;
         for (var index = 0; index < widths.Length; index++)
         {
             var width = new GridLength(widths[index]);
             _columnsHeader.ColumnDefinitions[index].Width = width;
-            foreach (var row in _fileRows) row.ColumnDefinitions[index].Width = width;
+            foreach (var row in _fileRows) row.Cells.ColumnDefinitions[index].Width = width;
         }
     }
 
@@ -2060,6 +2072,20 @@ internal sealed partial class MainWindow : Window
         TraceUiStage($"文件列表更新完成：Visible={rows.Length}");
     }
 
+    private ListViewItem CreateFileRowContainer(Grid cells, object tag)
+    {
+        var container = new ListViewItem
+        {
+            Content = cells, Tag = tag, MinHeight = 36,
+            Width = _fileRowWidth,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            UseLayoutRounding = true,
+        };
+        _fileRows.Add((cells, container));
+        return container;
+    }
+
     private ListViewItem CreateGroupingRow(TreeViewNode node)
     {
         var iconMetrics = _systemFileIconMetrics;
@@ -2085,12 +2111,7 @@ internal sealed partial class MainWindow : Window
         Grid.SetColumn((FrameworkElement)namePanel.Children[1], 1);
         row.Children.Add(namePanel);
         AddRowCell(row, 3, _folderNodes.ContainsKey(node) ? "云端磁盘" : "磁盘分组", TextAlignment.Left);
-        var container = new ListViewItem
-        {
-            Content = row, Tag = node, MinHeight = 36,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            UseLayoutRounding = true,
-        };
+        var container = CreateFileRowContainer(row, node);
         container.ContextRequested += (_, args) =>
         {
             if (args.Handled || !_folderNodes.TryGetValue(node, out var folder)) return;
@@ -2154,14 +2175,7 @@ internal sealed partial class MainWindow : Window
             iconMetrics.SizeDip, item, typeCell, _fileRenderVersion);
         AddRowCell(row, 4, item.IsFolder ? "" : FormatSize(item.Size), TextAlignment.Right);
 
-        var listItem = new ListViewItem
-        {
-            Content = row,
-            Tag = item,
-            MinHeight = 36,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            UseLayoutRounding = true,
-        };
+        var listItem = CreateFileRowContainer(row, item);
         ToolTipService.SetToolTip(listItem, item.Name);
         listItem.ContextRequested += (_, args) => OnItemContextRequested(listItem, args);
         return listItem;
@@ -2906,20 +2920,22 @@ internal sealed partial class MainWindow : Window
 
     private void OnFileListPointerPressed(object sender, PointerRoutedEventArgs args)
     {
+        if (_marquee is not null) return;
         _dragIntentTimer.Stop();
         _dragSourceRow = null;
         _fileSelectionGesture = null;
         if (_busyNow || _outboundDragActive || _isClosed) return;
         var point = args.GetCurrentPoint(_items);
         var contact = IsContactPointer(args.Pointer);
-        if (contact) BeginTouchContact(args);
-        else NativeFileDrag.ClearTouchContact();
+        if (!contact) NativeFileDrag.ClearTouchContact();
         if (contact ? !point.IsInContact : !point.Properties.IsLeftButtonPressed) return;
         var row = FindContainerAt<ListViewItem>(_items, point.Position);
         if (row?.Tag is not YuWangItem) return;
         PrepareFileSelectionGesture(row);
         // Checkbox gestures select only; they must never prepare or start a file drag.
         if (IsFileSelectionCheckboxHit(row, args.GetCurrentPoint(row).Position)) return;
+        if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch && _fileScroller.ScrollableWidth > 0) return;
+        if (contact) BeginTouchContact(args);
         _dragSourceRow = row;
         _dragPointer = point;
         _dragPressPosition = NativeFileDrag.CursorPosition;
