@@ -20,13 +20,17 @@ internal sealed partial class MainWindow
         public int First { get; } = first;
         public int Last { get; } = last;
         public HashSet<ListViewItem> Original { get; } = original;
+        public ListViewItem? PressedRow;
         public Point Current;
         public bool Active;
         public (int First, int Last, bool Control, bool Shift)? Applied;
     }
 
     private Marquee? _marquee;
+    private const double TouchMarqueeThreshold = 8;
+    private Marquee? _pendingRowMarquee;
     private ScrollViewer? _fileVerticalScroll;
+    private bool CanDragTouchFile => _fileScroller.ScrollableWidth <= 0 && _fileVerticalScroll?.ScrollableHeight > 0;
     private long _scrollHeightToken;
 
     private void AttachFileScrollViewer()
@@ -81,17 +85,30 @@ internal sealed partial class MainWindow
         _marqueeLayer.Children.Add(_marqueeBox);
         _fileSurface.Children.Add(_marqueeLayer);
         _fileSurface.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(BeginMarquee), true);
-        _fileSurface.PointerMoved += (_, args) =>
+        _fileSurface.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) =>
         {
+            if (_pendingRowMarquee is { } pending && pending.Pointer.PointerId == args.Pointer.PointerId)
+            {
+                var contact = args.GetCurrentPoint(_marqueeLayer);
+                if (!contact.IsInContact) { _pendingRowMarquee = null; return; }
+                if (Math.Abs(contact.Position.X - pending.Start.X) < TouchMarqueeThreshold
+                    && Math.Abs(contact.Position.Y - (pending.Start.Y - pending.Scroll.VerticalOffset)) < TouchMarqueeThreshold) return;
+                _pendingRowMarquee = null;
+                pending.PressedRow?.ReleasePointerCapture(args.Pointer);
+                if (!_fileSurface.CapturePointer(args.Pointer)) return;
+                _fileSelectionGesture = null;
+                _marquee = pending;
+            }
             if (_marquee is not { } drag || drag.Pointer.PointerId != args.Pointer.PointerId) return;
             var point = args.GetCurrentPoint(_marqueeLayer);
             if (!IsMarqueePressed(args.Pointer, point)) { EndMarquee(cancel: true); return; }
             drag.Current = point.Position;
             UpdateMarquee(drag);
             args.Handled = true;
-        };
-        _fileSurface.PointerReleased += (_, args) =>
+        }), true);
+        _fileSurface.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, args) =>
         {
+            if (_pendingRowMarquee?.Pointer.PointerId == args.Pointer.PointerId) _pendingRowMarquee = null;
             if (_marquee is not { } drag || drag.Pointer.PointerId != args.Pointer.PointerId) return;
             var point = args.GetCurrentPoint(_marqueeLayer);
             if (IsMarqueePressed(args.Pointer, point)) return;
@@ -99,8 +116,8 @@ internal sealed partial class MainWindow
             UpdateMarquee(drag);
             EndMarquee(cancel: false);
             args.Handled = true;
-        };
-        _fileSurface.PointerCanceled += CancelMarquee;
+        }), true);
+        _fileSurface.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(CancelMarquee), true);
         _fileSurface.PointerCaptureLost += CancelMarquee;
         _root.PreviewKeyDown += (_, args) =>
         {
@@ -121,6 +138,7 @@ internal sealed partial class MainWindow
 
     private void CancelMarquee(object sender, PointerRoutedEventArgs args)
     {
+        if (_pendingRowMarquee?.Pointer.PointerId == args.Pointer.PointerId) _pendingRowMarquee = null;
         if (_marquee?.Pointer.PointerId == args.Pointer.PointerId) EndMarquee(cancel: true);
     }
 
@@ -129,26 +147,40 @@ internal sealed partial class MainWindow
 
     private void BeginMarquee(object sender, PointerRoutedEventArgs args)
     {
-        if (_marquee is not null || _busyNow || _isClosed || _outboundDragActive || _touchDragging
+        if (_marquee is not null || _pendingRowMarquee is not null || _busyNow || _isClosed || _outboundDragActive || _touchDragging
             || args.Pointer.PointerDeviceType == PointerDeviceType.Pen || _items.Items.Count == 0 || _currentFolder is null) return;
         var point = args.GetCurrentPoint(_marqueeLayer);
         if (!IsMarqueePressed(args.Pointer, point) || point.Position.Y < 0 || point.Position.Y > _marqueeLayer.ActualHeight) return;
+        ListViewItem? row = null;
         for (var node = args.OriginalSource as DependencyObject; node is not null && node != _fileSurface;
              node = VisualTreeHelper.GetParent(node))
-            if (Project<ScrollBar>(node) is not null || Project<ListViewItem>(node) is not null) return;
+        {
+            if (Project<ScrollBar>(node) is not null) return;
+            row ??= Project<ListViewItem>(node);
+        }
         if (_fileVerticalScroll is null) AttachFileScrollViewer();
         if (_fileVerticalScroll is not { } scroll) return;
-        if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch)
-            _items.ItemsPanelRoot.CancelDirectManipulations();
+        var touch = args.Pointer.PointerDeviceType == PointerDeviceType.Touch;
+        var onRow = row is not null && args.GetCurrentPoint(row).Position.X < row.ActualWidth;
+        if (onRow && (!touch || scroll.ScrollableHeight > 0 || _fileScroller.ScrollableWidth > 0)) return;
+        if (touch && !onRow) (Project<UIElement>(args.OriginalSource) ?? _items.ItemsPanelRoot).CancelDirectManipulations();
+        var start = point.Position;
+        var bounds = MarqueeBoundary(start.Y);
+        start.Y += scroll.VerticalOffset;
+        var drag = new Marquee(args.Pointer, scroll, start, bounds.First, bounds.Last,
+            _items.SelectedItems.OfType<ListViewItem>().ToHashSet()) { Current = point.Position };
+        // Keep taps and double taps with the row until a finger actually slides.
+        if (onRow)
+        {
+            drag.PressedRow = row;
+            _pendingRowMarquee = drag;
+            return;
+        }
         if (!_fileSurface.CapturePointer(args.Pointer)) return;
         _dragIntentTimer.Stop();
         _dragSourceRow = null;
         _fileSelectionGesture = null;
-        var start = point.Position;
-        var bounds = MarqueeBoundary(start.Y);
-        start.Y += scroll.VerticalOffset;
-        _marquee = new Marquee(args.Pointer, scroll, start, bounds.First, bounds.Last,
-            _items.SelectedItems.OfType<ListViewItem>().ToHashSet()) { Current = point.Position };
+        _marquee = drag;
         _items.Focus(FocusState.Pointer);
         args.Handled = true;
     }
@@ -174,7 +206,7 @@ internal sealed partial class MainWindow
         var current = drag.Current;
         if (!drag.Active)
         {
-            var threshold = drag.Pointer.PointerDeviceType == PointerDeviceType.Touch ? 8 : 4;
+            var threshold = drag.Pointer.PointerDeviceType == PointerDeviceType.Touch ? TouchMarqueeThreshold : 4;
             if (Math.Abs(current.X - drag.Start.X) < threshold && Math.Abs(current.Y - startY) < threshold) return;
             drag.Active = true;
             _marqueeBox.Visibility = Visibility.Visible;
@@ -192,8 +224,13 @@ internal sealed partial class MainWindow
         var end = MarqueeBoundary(Math.Clamp(current.Y, 0, _items.ActualHeight));
         var first = current.Y >= startY ? drag.First : end.First;
         var last = current.Y >= startY ? end.Last : drag.Last;
-        if (right <= ListHorizontalMargin || left >= ListHorizontalMargin + _fileRowWidth || current.Y == startY)
-            last = -1;
+        if (Project<ItemsStackPanel>(_items.ItemsPanelRoot) is { FirstVisibleIndex: >= 0 } panel
+            && Project<ListViewItem>(_items.ContainerFromIndex(panel.FirstVisibleIndex)) is { } visibleRow)
+        {
+            var rowLeft = visibleRow.TransformToVisual(_marqueeLayer).TransformPoint(new Point()).X;
+            if (right <= rowLeft || left >= rowLeft + visibleRow.ActualWidth) last = -1;
+        }
+        if (current.Y == startY && drag.PressedRow is null) last = -1;
         var control = SelectionKeyDown(VirtualKey.Control);
         var shift = SelectionKeyDown(VirtualKey.Shift);
         var range = (first, last, control, shift);
@@ -219,6 +256,7 @@ internal sealed partial class MainWindow
 
     private void EndMarquee(bool cancel)
     {
+        _pendingRowMarquee = null;
         if (_marquee is not { } drag) return;
         _marqueeTimer.Stop();
         _marqueeBox.Visibility = Visibility.Collapsed;

@@ -220,8 +220,7 @@ internal sealed partial class MainWindow : Window
     private readonly double[] _fileColumnWidths = [0, 62, 140, 110, 90];
     private static readonly double[] MinimumFileColumnWidths = [160, 46, 100, 90, 70];
     private static readonly double[] MaximumFileColumnWidths = [1600, 200, 480, 640, 400];
-    private readonly List<(Grid Cells, ListViewItem Container)> _fileRows = [];
-    private double _fileRowWidth;
+    private readonly List<Grid> _fileRows = [];
     private readonly List<SortHeader> _sortHeaders = [];
     private Button? _nameSortHeader;
     private Button? _sizeSortHeader;
@@ -729,7 +728,7 @@ internal sealed partial class MainWindow : Window
         _items.CanDragItems = false;
         _items.AddHandler(UIElement.PointerEnteredEvent,
             new PointerEventHandler((_, args) => _items.CanDragItems = IsContactPointer(args.Pointer)
-                && (args.Pointer.PointerDeviceType != PointerDeviceType.Touch || _fileScroller.ScrollableWidth <= 0)),
+                && (args.Pointer.PointerDeviceType != PointerDeviceType.Touch || CanDragTouchFile)),
             handledEventsToo: true);
         _items.DragItemsStarting += OnTouchDragItemsStarting;
         ScrollViewer.SetIsHorizontalScrollChainingEnabled(_items, false);
@@ -1069,14 +1068,12 @@ internal sealed partial class MainWindow : Window
         if (_isClosed || _columnsHeader.ColumnDefinitions.Count != _fileColumnWidths.Length) return;
         var widths = Enumerable.Range(0, _fileColumnWidths.Length).Select(EffectiveFileColumnWidth).ToArray();
         var columnsWidth = widths.Sum();
-        _fileRowWidth = columnsWidth + FileRowChromeWidth;
         _fileSurface.Width = Math.Max(_fileScroller.ActualWidth, columnsWidth + FileColumnChromeWidth);
-        foreach (var row in _fileRows) row.Container.Width = _fileRowWidth;
         for (var index = 0; index < widths.Length; index++)
         {
             var width = new GridLength(widths[index]);
             _columnsHeader.ColumnDefinitions[index].Width = width;
-            foreach (var row in _fileRows) row.Cells.ColumnDefinitions[index].Width = width;
+            foreach (var row in _fileRows) row.ColumnDefinitions[index].Width = width;
         }
     }
 
@@ -2077,12 +2074,12 @@ internal sealed partial class MainWindow : Window
         var container = new ListViewItem
         {
             Content = cells, Tag = tag, MinHeight = 36,
-            Width = _fileRowWidth,
+            // Let the presenter include its own insets around the fixed-width columns.
             HorizontalAlignment = HorizontalAlignment.Left,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             UseLayoutRounding = true,
         };
-        _fileRows.Add((cells, container));
+        _fileRows.Add(cells);
         return container;
     }
 
@@ -2934,7 +2931,7 @@ internal sealed partial class MainWindow : Window
         PrepareFileSelectionGesture(row);
         // Checkbox gestures select only; they must never prepare or start a file drag.
         if (IsFileSelectionCheckboxHit(row, args.GetCurrentPoint(row).Position)) return;
-        if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch && _fileScroller.ScrollableWidth > 0) return;
+        if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch && !CanDragTouchFile) return;
         if (contact) BeginTouchContact(args);
         _dragSourceRow = row;
         _dragPointer = point;
