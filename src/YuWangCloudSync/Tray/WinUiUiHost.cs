@@ -485,6 +485,12 @@ internal static class WinUiUiHost
         Check("Temporary config isolation", temporaryConfigIsolated,
             $"Config={configPath}; fake SyncRoot was not created.");
 
+        if (Environment.GetCommandLineArgs().Contains("--ui-selftest-selection-only", StringComparer.OrdinalIgnoreCase))
+        {
+            checks.AddRange(await MainWindow.CheckFileSelectionAsync(Program.SnapshotConfig()));
+            return checks;
+        }
+
         if (Environment.GetCommandLineArgs().Contains("--ui-selftest-browser-only", StringComparer.OrdinalIgnoreCase))
         {
             checks.AddRange(await MainWindow.CheckBrowserInteractionsAsync(Program.SnapshotConfig(), testRoot, saveShots));

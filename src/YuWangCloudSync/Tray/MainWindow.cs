@@ -339,7 +339,10 @@ internal sealed partial class MainWindow : Window
     private readonly Dictionary<TreeViewNode, NavigationNodeKind> _nodeKinds = [];
     private readonly Dictionary<(ulong Disk, ulong Item), string> _downloadedPaths = [];
     private ListViewItem? _dragSourceRow;
-    private bool _modifierSelectionPromotionQueued;
+    private ListViewItem? _fileSelectionAnchor;
+    private FileSelectionGesture? _fileSelectionGesture;
+    private sealed record FileSelectionGesture(ListViewItem Row, ListViewItem Anchor,
+        ListViewItem[] SelectedRows, bool Shift, bool Control);
     private const string BrowserDragSource = "YuWangCloudSync.CloudBrowser";
     private readonly Dictionary<(string Extension, int PixelSize), Task<ImageSource?>> _systemFileIconTasks = [];
     private readonly Dictionary<int, Task<ImageSource?>> _systemFolderIconTasks = [];
@@ -725,7 +728,9 @@ internal sealed partial class MainWindow : Window
             UpdateCommandStates();
             QueueDragPreparation();
         };
-        _items.DoubleTapped += (_, _) => RunUi(() => OpenSelectedAsync());
+        _items.AddHandler(UIElement.TappedEvent,
+            new TappedEventHandler(OnFileListTapped), handledEventsToo: true);
+        _items.DoubleTapped += OnFileListDoubleTapped;
         _items.KeyDown += OnListKeyDown;
         _items.CanDragItems = false;
         // Touch needs the list's own gesture recognizer: a vertical swipe still pans, while
@@ -1947,19 +1952,24 @@ internal sealed partial class MainWindow : Window
 
     private void SetCheckboxSelectionEnabled(bool enabled)
     {
-        var selected = _items.SelectionMode == ListViewSelectionMode.Single
-            ? (_items.SelectedItem is ListViewItem selectedRow ? new[] { selectedRow } : Array.Empty<ListViewItem>())
-            : _items.SelectedItems.OfType<ListViewItem>().ToArray();
+        _fileSelectionGesture = null;
+        var selected = _items.SelectedItems.OfType<ListViewItem>().ToArray();
+        var retained = _fileSelectionAnchor is { IsSelected: true } anchor ? anchor : selected.FirstOrDefault();
         _items.SelectionMode = enabled ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
         _items.IsMultiSelectCheckBoxEnabled = enabled;
-        _items.SelectedItems.Clear();
+        // Changing the presenter can remove selected containers. Restore only missing
+        // selections, without clearing the collection or losing the range anchor.
         if (enabled)
         {
-            foreach (var row in selected) _items.SelectedItems.Add(row);
+            foreach (var row in selected)
+                if (!_items.SelectedItems.Contains(row)) _items.SelectedItems.Add(row);
         }
-        else if (selected.Length > 0)
+        else
         {
-            _items.SelectedItem = selected[0];
+            foreach (var row in selected)
+                if (!ReferenceEquals(row, retained)) _items.SelectedItems.Remove(row);
+            if (retained is not null && !_items.SelectedItems.Contains(retained)) _items.SelectedItems.Add(retained);
+            _fileSelectionAnchor = retained;
         }
         UpdateColumnsHeaderMargin();
         UpdateCommandStates();
@@ -2010,6 +2020,8 @@ internal sealed partial class MainWindow : Window
         CancelDragWarmup();
         TraceUiStage($"开始更新文件列表：Items={_currentItems.Count}");
         var selected = preserveSelection ? _items.SelectedItems.OfType<ListViewItem>().Select(row => row.Tag).ToHashSet() : null;
+        var anchorTag = preserveSelection ? _fileSelectionAnchor?.Tag : null;
+        _fileSelectionGesture = null;
         _fileRenderVersion++;
         _fileRows.Clear();
         ResetFileAvailabilityRows();
@@ -2044,6 +2056,7 @@ internal sealed partial class MainWindow : Window
                     else { _items.SelectedItem = row; break; }
         }
         finally { _replacingFileRows = false; }
+        _fileSelectionAnchor = anchorTag is null ? null : rows.FirstOrDefault(row => Equals(row.Tag, anchorTag));
         _visibleCount = rows.Length;
         UpdateEmptyState(filter);
         UpdateCommandStates();
@@ -2680,18 +2693,63 @@ internal sealed partial class MainWindow : Window
         });
     }
 
-    private void QueueModifierSelectionPromotion()
+    private void PrepareFileSelectionGesture(ListViewItem row)
     {
-        if (_modifierSelectionPromotionQueued) return;
-        _modifierSelectionPromotionQueued = true;
+        var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var control = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (_fileSelectionAnchor is null || !_items.Items.Contains(_fileSelectionAnchor))
+            _fileSelectionAnchor = _items.SelectedItem as ListViewItem ?? row;
+        if (!shift) _fileSelectionAnchor = row;
+        _fileSelectionGesture = shift || control
+            ? new(row, _fileSelectionAnchor, _items.SelectedItems.OfType<ListViewItem>().ToArray(), shift, control)
+            : null;
+    }
+
+    private void OnFileListTapped(object sender, TappedRoutedEventArgs args)
+    {
+        var gesture = _fileSelectionGesture;
+        if (gesture is null || !ReferenceEquals(gesture.Row,
+                FindContainerAt<ListViewItem>(_items, args.GetPosition(_items))))
+            return;
+        // Wait for the list's tap selection to finish before applying a range or
+        // changing its mode. PointerPressed runs before the native selection gesture.
         DispatcherQueue.TryEnqueue(() =>
         {
-            _modifierSelectionPromotionQueued = false;
-            if (_isClosed || _busyNow || _multiSelect.IsChecked == true
-                || _items.SelectionMode != ListViewSelectionMode.Extended)
-                return;
-            _multiSelect.IsChecked = true;
+            if (_isClosed || _busyNow || !ReferenceEquals(_fileSelectionGesture, gesture)) return;
+            _fileSelectionGesture = null;
+            if (gesture.Shift) ApplyFileRangeSelection(gesture);
+            if (_items.SelectionMode == ListViewSelectionMode.Extended) _multiSelect.IsChecked = true;
         });
+    }
+
+    private void ApplyFileRangeSelection(FileSelectionGesture gesture)
+    {
+        var start = _items.Items.IndexOf(gesture.Anchor);
+        var end = _items.Items.IndexOf(gesture.Row);
+        if (start < 0 || end < 0) return;
+        var desired = gesture.Control ? gesture.SelectedRows.ToHashSet() : new HashSet<ListViewItem>();
+        for (var index = Math.Min(start, end); index <= Math.Max(start, end); index++)
+            if (_items.Items[index] is ListViewItem row) desired.Add(row);
+        foreach (var row in _items.SelectedItems.OfType<ListViewItem>().ToArray())
+            if (!desired.Contains(row)) _items.SelectedItems.Remove(row);
+        foreach (var row in desired)
+            if (!row.IsSelected) _items.SelectedItems.Add(row);
+    }
+
+    private bool IsFileSelectionCheckboxHit(ListViewItem row, Windows.Foundation.Point position)
+        => _items.SelectionMode == ListViewSelectionMode.Multiple && _items.IsMultiSelectCheckBoxEnabled
+            && position.X >= 0 && position.X < ItemContentLeftPadding + MultiSelectContentOffset
+            && position.Y >= 0 && position.Y < row.ActualHeight;
+
+    private void OnFileListDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
+    {
+        var row = FindContainerAt<ListViewItem>(_items, args.GetPosition(_items));
+        if (row is null) return;
+        args.Handled = true;
+        if (IsFileSelectionCheckboxHit(row, args.GetPosition(row))) return;
+        RunUi(OpenSelectedAsync);
     }
 
     private void RunContextMenu(Action action)
@@ -2856,6 +2914,7 @@ internal sealed partial class MainWindow : Window
     {
         _dragIntentTimer.Stop();
         _dragSourceRow = null;
+        _fileSelectionGesture = null;
         if (_busyNow || _outboundDragActive || _isClosed) return;
         var point = args.GetCurrentPoint(_items);
         var contact = IsContactPointer(args.Pointer);
@@ -2864,6 +2923,9 @@ internal sealed partial class MainWindow : Window
         if (contact ? !point.IsInContact : !point.Properties.IsLeftButtonPressed) return;
         var row = FindContainerAt<ListViewItem>(_items, point.Position);
         if (row?.Tag is not YuWangItem) return;
+        PrepareFileSelectionGesture(row);
+        // Checkbox gestures select only; they must never prepare or start a file drag.
+        if (IsFileSelectionCheckboxHit(row, args.GetCurrentPoint(row).Position)) return;
         _dragSourceRow = row;
         _dragPointer = point;
         _dragPressPosition = NativeFileDrag.CursorPosition;
@@ -2871,17 +2933,8 @@ internal sealed partial class MainWindow : Window
         // and a tap selects through the list itself.
         if (contact) return;
         _dragIntentTimer.Start();
-        // Preserve Ctrl/Shift click selection; starting a drag resolves its source separately.
-        var modifiers = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
-            | InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
-        if (modifiers.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
-        {
-            if (_multiSelect.IsChecked != true && _items.SelectionMode == ListViewSelectionMode.Extended)
-                QueueModifierSelectionPromotion();
-            return;
-        }
-        SelectDragSource(row);
-        QueueDragPreparation();
+        // Let the list handle a click once. SelectDragSource runs only after the
+        // pointer crosses the drag threshold, otherwise Multiple would toggle it off.
     }
 
     private void SelectDragSource(ListViewItem row)
