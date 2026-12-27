@@ -20,13 +20,18 @@ internal sealed partial class MainWindow
     private readonly RowDefinition _favoritesRow = new();
     private readonly StackPanel _favoriteRows = new() { Spacing = 2 };
     private readonly Grid _favoritesBody = new();
-    private readonly FontIcon _favoritesChevron = new() { FontSize = 10 };
+    private readonly FontIcon _favoritesChevron = new()
+    {
+        FontSize = 10,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
     private readonly Button _favoritesToggle = new()
     {
         Name = "ToggleFavorites",
         Height = CollapsedFavoritesHeight,
         HorizontalAlignment = HorizontalAlignment.Stretch,
         HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        VerticalContentAlignment = VerticalAlignment.Center,
         Padding = new Thickness(SidebarInset, 0, 4, 0),
     };
     private readonly Button _favoriteCurrent = NewIconButton("\uE109", "收藏当前文件夹", 14);
@@ -122,10 +127,11 @@ internal sealed partial class MainWindow
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 _favoritesChevron,
-                new FontIcon { Glyph = "\uE734", FontSize = 14 },
+                new FontIcon { Glyph = "\uE734", FontSize = 14, VerticalAlignment = VerticalAlignment.Center },
                 new TextBlock { Text = "收藏", VerticalAlignment = VerticalAlignment.Center },
             },
         };
@@ -136,6 +142,7 @@ internal sealed partial class MainWindow
             SaveBrowserState();
         };
         header.Children.Add(_favoritesToggle);
+        _favoriteCurrent.VerticalContentAlignment = VerticalAlignment.Center;
         _favoriteCurrent.Name = "FavoriteCurrentFolder";
         _favoriteCurrent.Click += (_, _) =>
         {
@@ -313,10 +320,15 @@ internal sealed partial class MainWindow
             }
             var unavailable = _unavailableFavorites.Contains(key)
                 || (_navigationTree.RootNodes.Count > 0 && !_folderNodesByKey.ContainsKey((favorite.DiskId, 0)));
-            var content = new Grid { ColumnSpacing = 8 };
+            var content = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            content.Children.Add(new FontIcon { Glyph = favorite.FolderId == 0 ? "\uEDA2" : FolderGlyph, FontSize = 14 });
+            content.Children.Add(new FontIcon
+            {
+                Glyph = favorite.FolderId == 0 ? "\uEDA2" : FolderGlyph,
+                FontSize = 14,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
             var name = new TextBlock
             {
                 Text = favorite.Name,
@@ -331,7 +343,9 @@ internal sealed partial class MainWindow
                 Tag = favorite,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(SidebarInset, 6, SidebarInset, 6),
+                Height = 36,
             };
             AutomationProperties.SetName(button, favorite.Name + (unavailable ? "，目录暂不可用" : "，收藏文件夹"));
             ToolTipService.SetToolTip(button, unavailable

@@ -433,6 +433,7 @@ internal sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _isClosed = true;
+            EndMarquee(cancel: true);
             if (_iconRasterizationRoot is { } iconRoot)
                 iconRoot.Changed -= OnIconRasterizationRootChanged;
             _iconRasterizationRoot = null;
@@ -526,17 +527,7 @@ internal sealed partial class MainWindow : Window
         {
             Name = "NavigationResizeGrip",
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            Children =
-            {
-                new Border
-                {
-                    Width = 1,
-                    Style = WinUiUiHost.GetStyleResource("YuWangDividerStyle"),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                },
-            },
         };
-        ToolTipService.SetToolTip(grip, "拖动调整导航栏宽度");
         grip.PointerPressed += (_, args) =>
         {
             var point = args.GetCurrentPoint(_root);
@@ -660,6 +651,7 @@ internal sealed partial class MainWindow : Window
                 Glyph = "\uE77B",
                 FontSize = 14,
                 Style = WinUiUiHost.GetStyleResource("YuWangOnAccentIconStyle"),
+                VerticalAlignment = VerticalAlignment.Center,
             },
         };
         footer.Children.Add(avatar);
@@ -677,6 +669,7 @@ internal sealed partial class MainWindow : Window
         footer.Children.Add(identity);
 
         _settings.VerticalAlignment = VerticalAlignment.Center;
+        _settings.VerticalContentAlignment = VerticalAlignment.Center;
         Grid.SetColumn(_settings, 2);
         footer.Children.Add(_settings);
         return footer;
@@ -724,7 +717,7 @@ internal sealed partial class MainWindow : Window
         _fileStatusTimer.Start();
         _items.SelectionChanged += (_, _) =>
         {
-            if (_replacingFileRows) return;
+            if (_replacingFileRows || _marquee is not null) return;
             UpdateCommandStates();
             QueueDragPreparation();
         };
@@ -770,6 +763,7 @@ internal sealed partial class MainWindow : Window
         _items.ContextRequested += OnListBackgroundContextRequested;
         Grid.SetRow(_items, 1);
         _fileSurface.Children.Add(_items);
+        AttachMarquee();
         _fileScroller.Content = _fileSurface;
         _fileScroller.SizeChanged += (_, _) => UpdateFileColumnWidths();
         Grid.SetRow(_fileScroller, 3);
@@ -1952,6 +1946,7 @@ internal sealed partial class MainWindow : Window
 
     private void SetCheckboxSelectionEnabled(bool enabled)
     {
+        EndMarquee(cancel: true);
         _fileSelectionGesture = null;
         var selected = _items.SelectedItems.OfType<ListViewItem>().ToArray();
         var retained = _fileSelectionAnchor is { IsSelected: true } anchor ? anchor : selected.FirstOrDefault();
@@ -2016,6 +2011,7 @@ internal sealed partial class MainWindow : Window
     private void RenderItems(bool preserveSelection = false)
     {
         if (_isClosed) return;
+        EndMarquee(cancel: true);
         _fileSortTimer.Stop();
         CancelDragWarmup();
         TraceUiStage($"开始更新文件列表：Items={_currentItems.Count}");
@@ -2695,10 +2691,8 @@ internal sealed partial class MainWindow : Window
 
     private void PrepareFileSelectionGesture(ListViewItem row)
     {
-        var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
-            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        var control = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
-            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var shift = SelectionKeyDown(VirtualKey.Shift);
+        var control = SelectionKeyDown(VirtualKey.Control);
         if (_fileSelectionAnchor is null || !_items.Items.Contains(_fileSelectionAnchor))
             _fileSelectionAnchor = _items.SelectedItem as ListViewItem ?? row;
         if (!shift) _fileSelectionAnchor = row;
@@ -3388,6 +3382,7 @@ internal sealed partial class MainWindow : Window
     {
         if (_busyNow || _isClosed) return;
         CancelDragWarmup();
+        EndMarquee(cancel: true);
         _busyNow = true;
         if (_infoBar.Severity is InfoBarSeverity.Error or InfoBarSeverity.Warning) _infoBar.IsOpen = false;
         _loading.Visibility = Visibility.Visible;
