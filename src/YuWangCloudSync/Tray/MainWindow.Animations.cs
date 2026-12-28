@@ -4,6 +4,7 @@ using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 
 namespace YuWangCloudSync.Tray;
 
@@ -145,6 +146,98 @@ internal sealed partial class MainWindow
         if (ReferenceEquals(_fileListEntranceNode, _currentNode)) return;
         _fileListEntranceNode = _currentNode;
         if (_visibleCount > 0) UiAnimations.FadeIn(_items);
+    }
+
+    private Storyboard? _multiSelectStoryboard;
+    private readonly List<UIElement> _multiSelectShifted = [];
+
+    // Measured from ListViewItemPresenter (WinUI 2.3), which cannot be told to skip its own slide.
+    // Entering eases out well, so the columns follow it. Leaving starts 7 DIP off, stalls and then
+    // rushes to the end, so that slide is cancelled and replaced by MultiSelectExit.
+    // The multi-select self-test samples every frame and fails if a WinUI update changes these.
+    private static readonly SlideCurve NativeMultiSelectEnter = new(248, 0.039, 0.621, 0.404, 1);
+    private static readonly SlideCurve NativeMultiSelectExit = new(125, 1, 0, 1, 1);
+    private const double NativeMultiSelectExitOffset = 21;
+    private static readonly SlideCurve MultiSelectExit = new(220, 0.4, 0, 0.2, 1);
+
+    private readonly record struct SlideCurve(double Milliseconds, double X1, double Y1, double X2, double Y2);
+
+    /// <summary>
+    /// Keeps the header, the name column and the trailing columns on one curve when the checkboxes
+    /// appear or disappear. The column widths themselves change at once, before the slide starts.
+    /// </summary>
+    private void AnimateMultiSelectColumns(double offsetChange, double nameWidthChange)
+    {
+        StopMultiSelectAnimation();
+        if (offsetChange == 0 || _isClosed || !_uiSettings.AnimationsEnabled || _items.XamlRoot is null) return;
+        var storyboard = new Storyboard();
+        var entering = offsetChange > 0;
+        var curve = entering ? NativeMultiSelectEnter : MultiSelectExit;
+        var trailingChange = offsetChange + nameWidthChange;
+        var nameHeader = CreateSlide(storyboard, -offsetChange, curve);
+        var trailingHeader = CreateSlide(storyboard, -trailingChange, curve);
+        Transform? nameCells = null;
+        Transform trailingCells;
+        if (entering) trailingCells = CreateSlide(storyboard, -nameWidthChange, curve);
+        else
+        {
+            var cancelNative = CreateSlide(storyboard, -NativeMultiSelectExitOffset, NativeMultiSelectExit);
+            nameCells = new TransformGroup { Children = { nameHeader, cancelNative } };
+            trailingCells = new TransformGroup { Children = { trailingHeader, cancelNative } };
+        }
+        foreach (var element in _columnsHeader.Children)
+            Shift(element, ReferenceEquals(element, _nameSortHeader) ? nameHeader : trailingHeader);
+        foreach (var row in _fileRows)
+        {
+            if (!row.IsLoaded) continue; // Virtualized rows are created in their final layout.
+            foreach (var cell in row.Children)
+                if (cell is FrameworkElement element
+                    && (Grid.GetColumn(element) > 0 ? trailingCells : nameCells) is { } transform) Shift(cell, transform);
+        }
+        _multiSelectStoryboard = storyboard;
+        storyboard.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(_multiSelectStoryboard, storyboard)) return;
+            StopMultiSelectAnimation();
+            _items.InvalidateArrange(); // Snap the file icons to pixels at their resting position.
+        };
+        storyboard.Begin();
+
+        void Shift(UIElement element, Transform transform)
+        {
+            element.RenderTransform = transform;
+            _multiSelectShifted.Add(element);
+        }
+    }
+
+    /// <summary>Adds a slide from an offset back to the resting position.</summary>
+    private static TranslateTransform CreateSlide(Storyboard storyboard, double from, SlideCurve curve)
+    {
+        var transform = new TranslateTransform { X = from };
+        var slide = new DoubleAnimationUsingKeyFrames();
+        slide.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = from });
+        slide.KeyFrames.Add(new SplineDoubleKeyFrame
+        {
+            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(curve.Milliseconds)),
+            Value = 0,
+            KeySpline = new KeySpline
+            {
+                ControlPoint1 = new Windows.Foundation.Point(curve.X1, curve.Y1),
+                ControlPoint2 = new Windows.Foundation.Point(curve.X2, curve.Y2),
+            },
+        });
+        Storyboard.SetTarget(slide, transform);
+        Storyboard.SetTargetProperty(slide, "X");
+        storyboard.Children.Add(slide);
+        return transform;
+    }
+
+    private void StopMultiSelectAnimation()
+    {
+        _multiSelectStoryboard?.Stop();
+        _multiSelectStoryboard = null;
+        foreach (var element in _multiSelectShifted) element.ClearValue(UIElement.RenderTransformProperty);
+        _multiSelectShifted.Clear();
     }
 
     private static void ShowWithFade(UIElement element)

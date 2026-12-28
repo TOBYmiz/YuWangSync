@@ -644,6 +644,7 @@ internal sealed partial class MainWindow
             }
             if (browser._isClosed) return checks;
 
+            checks.AddRange(await browser.CheckMultiSelectAnimationAsync());
             var infoBarAnimationsEnabled = browser._uiSettings.AnimationsEnabled;
             browser.ShowInfo(InfoBarSeverity.Success, "动画测试", "成功提示应平滑展开。");
             await Task.Delay(350);

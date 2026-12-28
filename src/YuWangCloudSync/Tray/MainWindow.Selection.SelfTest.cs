@@ -163,4 +163,43 @@ internal sealed partial class MainWindow
         }
         return checks;
     }
+
+    /// <summary>Samples every rendered frame while checkbox mode toggles; needs no pointer input.</summary>
+    private async Task<IReadOnlyList<UiSelfTestCheck>> CheckMultiSelectAnimationAsync()
+    {
+        var checks = new List<UiSelfTestCheck>();
+        _multiSelect.IsChecked = false;
+        foreach (var enter in new[] { true, false, true, false })
+        {
+            await Task.Delay(400 + checks.Count * 5);
+            var cells = _fileRows[0];
+            FrameworkElement Cell(int column) => cells.Children.OfType<FrameworkElement>()
+                .First(cell => Grid.GetColumn(cell) == column);
+            double Left(UIElement element) => element.TransformToVisual(_root)
+                .TransformPoint(new Windows.Foundation.Point()).X;
+            var frames = new List<(double Time, double Name, double Header, double Trailing, double Size)>();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            void Sample(object? sender, object args) => frames.Add((clock.Elapsed.TotalMilliseconds,
+                Left(Cell(0)), Left(_nameSortHeader!), Left(Cell(3)), Left(_sizeSortHeader!)));
+            Sample(null, new object());
+            _multiSelect.IsChecked = enter;
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += Sample;
+            await Task.Delay(450);
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= Sample;
+            var first = frames[0];
+            var last = frames[^1];
+            // The first callback can precede the layout pass of the mode change.
+            var moving = frames.Skip(2).ToArray();
+            var trailing = moving.Max(frame => Math.Abs(frame.Trailing - first.Trailing));
+            var size = moving.Max(frame => Math.Abs(frame.Size - first.Size));
+            var gap = moving.Max(frame => Math.Abs(frame.Name - frame.Header - (last.Name - last.Header)));
+            checks.Add(new($"Multiselect {(enter ? "enter" : "exit")} animation keeps columns aligned",
+                trailing < 1 && size < 1 && gap < 1 && Math.Abs(last.Name - first.Name) > 20
+                    && _multiSelectShifted.Count == 0,
+                $"Trailing drift={trailing:F1}; size header drift={size:F1}; name/header gap={gap:F1} DIP; frames="
+                + string.Join(' ', frames.Take(12).Select(frame =>
+                    $"{frame.Time:F0}:{frame.Name:F2}/{frame.Header:F2}/{frame.Trailing:F2}"))));
+        }
+        return checks;
+    }
 }

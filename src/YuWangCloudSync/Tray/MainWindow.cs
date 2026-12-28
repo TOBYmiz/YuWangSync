@@ -440,6 +440,7 @@ internal sealed partial class MainWindow : Window
             StopFavoritesAnimation();
             StopInfoBarAnimation();
             StopInfoBarCountdown();
+            StopMultiSelectAnimation();
             _statusClearTimer.Stop();
             _infoBarCloseTimer.Stop();
             _dragIntentTimer.Stop();
@@ -732,6 +733,9 @@ internal sealed partial class MainWindow : Window
         _items.DragItemsStarting += OnTouchDragItemsStarting;
         ScrollViewer.SetIsHorizontalScrollChainingEnabled(_items, false);
         ScrollViewer.SetIsVerticalScrollChainingEnabled(_items, false);
+        // The themed row transitions slide rows on their own schedule after every ItemsSource or
+        // column change, which reads as a jump on top of the list's own entrance fade.
+        _items.ItemContainerTransitions = new TransitionCollection();
         _items.Loaded += (_, _) => AttachFileScrollViewer();
         _items.Unloaded += (_, _) => DetachFileScrollViewer();
         _dragIntentTimer.Tick += (_, _) => CheckDragIntent();
@@ -1045,11 +1049,12 @@ internal sealed partial class MainWindow : Window
             padding.Top, padding.Right, padding.Bottom);
     }
 
+    private double CheckboxOffset => _items.SelectionMode == ListViewSelectionMode.Multiple ? MultiSelectContentOffset : 0;
+
     private void UpdateColumnsHeaderMargin()
     {
-        var checkboxOffset = _items.SelectionMode == ListViewSelectionMode.Multiple ? MultiSelectContentOffset : 0;
         _columnsHeader.Margin = new Thickness(
-            ListHorizontalMargin + ItemContentLeftPadding + checkboxOffset, 0,
+            ListHorizontalMargin + ItemContentLeftPadding + CheckboxOffset, 0,
             ListHorizontalMargin + ItemContentRightPadding, 2);
         UpdateFileColumnWidths();
     }
@@ -1063,7 +1068,7 @@ internal sealed partial class MainWindow : Window
 
     private double FileRowChromeWidth => ItemContentLeftPadding
         + ItemContentRightPadding + FileColumnSpacing * (_fileColumnWidths.Length - 1)
-        + (_items.SelectionMode == ListViewSelectionMode.Multiple ? MultiSelectContentOffset : 0);
+        + CheckboxOffset;
 
     // Leave a finger-width target beside the last column even with a vertical scrollbar.
     private const double FileScrollBarReserve = 16;
@@ -1972,6 +1977,8 @@ internal sealed partial class MainWindow : Window
         _fileSelectionGesture = null;
         var selected = _items.SelectedItems.OfType<ListViewItem>().ToArray();
         var retained = _fileSelectionAnchor is { IsSelected: true } anchor ? anchor : selected.FirstOrDefault();
+        var previousOffset = CheckboxOffset;
+        var previousNameWidth = EffectiveFileColumnWidth(0);
         _items.SelectionMode = enabled ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
         _items.IsMultiSelectCheckBoxEnabled = enabled;
         // Changing the presenter can remove selected containers. Restore only missing
@@ -1989,6 +1996,8 @@ internal sealed partial class MainWindow : Window
             _fileSelectionAnchor = retained;
         }
         UpdateColumnsHeaderMargin();
+        AnimateMultiSelectColumns(CheckboxOffset - previousOffset,
+            EffectiveFileColumnWidth(0) - previousNameWidth);
         UpdateCommandStates();
     }
 
