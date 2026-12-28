@@ -833,7 +833,7 @@ internal sealed class AboutWindow : Window
     {
         if (depth >= 8)
         {
-            inlines.Add(new Run { Text = text });
+            MixedText.Append(inlines, text);
             return;
         }
 
@@ -841,7 +841,7 @@ internal sealed class AboutWindow : Window
         void FlushPlain()
         {
             if (plain.Length == 0) return;
-            inlines.Add(new Run { Text = plain.ToString() });
+            MixedText.Append(inlines, plain.ToString());
             plain.Clear();
         }
 

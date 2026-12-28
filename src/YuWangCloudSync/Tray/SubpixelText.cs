@@ -53,7 +53,12 @@ internal static class SubpixelText
             if (text.TextAlignment == TextAlignment.Center) flags |= 1;
             if (text.TextTrimming == TextTrimming.CharacterEllipsis) flags |= EndEllipsis;
             var bounds = new Rect { Right = width, Bottom = height };
-            if (DrawTextW(dc, text.Text, text.Text.Length, ref bounds, flags) == 0 || !GdiFlush()) return null;
+            if (MixedText.GetGaps(text) is { } gaps)
+            {
+                if (!DrawSpaced(dc, text, gaps, scale, width, height)) return null;
+            }
+            else if (DrawTextW(dc, text.Text, text.Text.Length, ref bounds, flags) == 0) return null;
+            if (!GdiFlush()) return null;
 
             // A transparent WinUI image has only one alpha channel. Keep the
             // strongest coverage as alpha and encode the other two as residuals
@@ -94,6 +99,42 @@ internal static class SubpixelText
             if (font != 0) DeleteObject(font);
             if (bitmap != 0) DeleteObject(bitmap);
         }
+    }
+
+    private static bool DrawSpaced(nint dc, TextBlock text, List<int> gaps, double scale, int width, int height)
+    {
+        // Let WinUI handle trimming; an ellipsis on an individual fragment is incorrect.
+        if (text.IsTextTrimmed || text.CharacterSpacing != 0) return false;
+        const uint measure = 0x400, flags = SingleLine | NoPrefix;
+        var source = text.Text;
+        var parts = new (string Text, double Left)[gaps.Count + 1];
+        double gap = text.FontSize * scale * PanguSpacing.Tracking / 1000;
+        double advance = 0;
+        int start = 0;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            int end = i < gaps.Count ? gaps[i] : source.Length;
+            var part = source[start..end];
+            var size = new Rect();
+            if (DrawTextW(dc, part, part.Length, ref size, flags | measure) == 0) return false;
+            if (i > 0) advance += gap;
+            parts[i] = (part, advance);
+            advance += size.Right;
+            if (advance > width) return false;
+            start = end;
+        }
+        double offset = text.TextAlignment switch
+        {
+            TextAlignment.Right => width - advance,
+            TextAlignment.Center => (width - advance) / 2,
+            _ => 0
+        };
+        foreach (var (part, left) in parts)
+        {
+            var rect = new Rect { Left = (int)Math.Round(offset + left), Right = width, Bottom = height };
+            if (DrawTextW(dc, part, part.Length, ref rect, flags | VerticalCenter) == 0) return false;
+        }
+        return true;
     }
 
     private static byte Channel(int coverage, byte ink, int alpha, bool dark, double opacity) =>

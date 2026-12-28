@@ -13,7 +13,6 @@ internal static class TextContrast
     private sealed class Label
     {
         internal long ForegroundToken;
-        internal long TextToken;
         internal Canvas? Layer;
         internal double Scale;
         internal bool Queued;
@@ -51,6 +50,8 @@ internal static class TextContrast
 
     private static void Visit(UIElement element)
     {
+        // Spacing also applies to native text when MacType or accessibility settings are active.
+        if (element is TextBlock block) MixedText.Watch(block);
         switch (element)
         {
             case TextBlock text when text.IsLoaded && !text.IsTextSelectionEnabled && text.FontSize <= 16
@@ -73,7 +74,6 @@ internal static class TextContrast
                 text.ActualThemeChanged += OnThemeChanged;
                 label.ForegroundToken = text.RegisterPropertyChangedCallback(TextBlock.ForegroundProperty, OnPropertyChanged);
                 text.SizeChanged += OnSizeChanged;
-                label.TextToken = text.RegisterPropertyChangedCallback(TextBlock.TextProperty, OnPropertyChanged);
                 QueueRefresh(text, label);
                 break;
             case Panel panel:
@@ -112,6 +112,11 @@ internal static class TextContrast
         if (sender is TextBlock text && Labels.TryGetValue(text, out var label)) QueueRefresh(text, label);
     }
 
+    internal static void OnTextChanged(TextBlock text)
+    {
+        if (Labels.TryGetValue(text, out var label)) QueueRefresh(text, label);
+    }
+
     private static void OnThemeChanged(FrameworkElement sender, object args)
     {
         if (sender is TextBlock text && Labels.TryGetValue(text, out var label)) QueueRefresh(text, label);
@@ -124,7 +129,6 @@ internal static class TextContrast
         text.ActualThemeChanged -= OnThemeChanged;
         text.UnregisterPropertyChangedCallback(TextBlock.ForegroundProperty, label.ForegroundToken);
         text.SizeChanged -= OnSizeChanged;
-        text.UnregisterPropertyChangedCallback(TextBlock.TextProperty, label.TextToken);
         if (Labels.Count == 0) _monitor?.Stop();
         Restore(text, label);
     }
