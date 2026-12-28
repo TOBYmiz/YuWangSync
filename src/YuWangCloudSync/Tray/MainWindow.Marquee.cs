@@ -30,7 +30,6 @@ internal sealed partial class MainWindow
     private const double TouchMarqueeThreshold = 8;
     private Marquee? _pendingRowMarquee;
     private ScrollViewer? _fileVerticalScroll;
-    private bool CanDragTouchFile => _fileScroller.ScrollableWidth <= 0 && _fileVerticalScroll?.ScrollableHeight > 0;
     private long _scrollHeightToken;
 
     private void AttachFileScrollViewer()
@@ -78,9 +77,48 @@ internal sealed partial class MainWindow
     private static bool SelectionKeyDown(VirtualKey key) => InputKeyboardSource
         .GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
+    // Keep the gutter outside the ListView's ScrollViewer so a vertical pan
+    // cannot take the pointer before the selection rectangle appears.
+    private readonly Border _marqueeGutter = new()
+    {
+        Visibility = Visibility.Collapsed,
+        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+        ManipulationMode = ManipulationModes.None,
+        AllowDrop = true,
+    };
+
+    private void OnFileRowSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (_currentFolder is null || args.NewSize.Width <= 0 || _isClosed) return;
+        _marqueeGutter.Margin = new Thickness(ListHorizontalMargin + args.NewSize.Width, 0,
+            ListHorizontalMargin + FileScrollBarReserve, 4);
+        _marqueeGutter.Visibility = Visibility.Visible;
+    }
+
+    private void AttachMarqueeGutter()
+    {
+        Grid.SetRow(_marqueeGutter, 1);
+        _fileSurface.Children.Add(_marqueeGutter);
+        _marqueeGutter.ContextRequested += OnListBackgroundContextRequested;
+        _marqueeGutter.DragEnter += OnDragOver;
+        _marqueeGutter.DragOver += OnDragOver;
+        _marqueeGutter.DragLeave += (_, _) => _dropOverlay.Visibility = Visibility.Collapsed;
+        _marqueeGutter.Drop += OnDrop;
+        _marqueeGutter.PointerWheelChanged += (_, args) =>
+        {
+            if (_fileVerticalScroll is not { ScrollableHeight: > 0 } scroll) return;
+            var wheel = args.GetCurrentPoint(_marqueeGutter).Properties;
+            if (wheel.IsHorizontalMouseWheel || SelectionKeyDown(VirtualKey.Shift)) return;
+            scroll.ChangeView(null, Math.Clamp(scroll.VerticalOffset - wheel.MouseWheelDelta * 0.9,
+                0, scroll.ScrollableHeight), null);
+            args.Handled = true;
+        };
+    }
+
     private void AttachMarquee()
     {
         _fileSurface.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        AttachMarqueeGutter();
         Grid.SetRow(_marqueeLayer, 1);
         _marqueeLayer.Children.Add(_marqueeBox);
         _fileSurface.Children.Add(_marqueeLayer);

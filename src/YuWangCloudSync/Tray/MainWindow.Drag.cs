@@ -230,7 +230,7 @@ internal sealed partial class MainWindow
 
     private void CheckDragIntent()
     {
-        if (NativeFileDrag.IsTouchContactActive) return; // Touch drags start from OnTouchDragItemsStarting.
+        if (NativeFileDrag.IsTouchContactActive) return;
         if (_dragSourceRow is not { Tag: YuWangItem item } row || !NativeFileDrag.IsLeftButtonDown
             || NativeFileDrag.IsEscapeDown || _isClosed || _busyNow || _currentFolder is null)
         { _dragIntentTimer.Stop(); _dragSourceRow = null; return; }
@@ -267,6 +267,7 @@ internal sealed partial class MainWindow
 
     private void BeginTouchContact(PointerRoutedEventArgs args)
     {
+        ResetTouchHold();
         _touchPointer = args.Pointer;
         var state = TouchPointerHook.BindXamlPointer(args.Pointer.PointerId, out var nativePosition, out var detail);
         var position = state == PointerContact.InContact ? nativePosition : ToScreenPixels(args);
@@ -330,6 +331,8 @@ internal sealed partial class MainWindow
     private void EndTouchContact(Pointer pointer)
     {
         if (_touchPointer is null || pointer.PointerId != _touchPointer.PointerId) return;
+        ResetTouchHold();
+        _dragSourceRow = null;
         _touchPointer = null;
         _touchDragTracker.Stop();
         ReleaseTouchPointerCapture();
@@ -392,6 +395,7 @@ internal sealed partial class MainWindow
 
     private void StopTouchDragTracking()
     {
+        ResetTouchHold();
         _touchDragTracker.Stop();
         TouchPointerHook.Stop();
         ReleaseTouchPointerCapture();
@@ -406,14 +410,59 @@ internal sealed partial class MainWindow
         NativeFileDrag.ClearTouchContact();
     }
 
-    // The list recognised a touch/pen drag gesture (hold, or swipe across the scroll direction).
-    // Its WinUI drag cannot carry virtual files, so hand the gesture to the OLE path instead.
+    // A quick swipe belongs to scrolling or marquee selection. Once held, the
+    // same row can start an OLE drag regardless of either scroll extent.
+    private readonly DispatcherTimer _touchHoldTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private Windows.Foundation.Point _touchStart;
+    private bool _touchHoldArmed;
+
+    private void ArmTouchDrag()
+    {
+        _touchHoldTimer.Stop();
+        if (_touchPointer is not { PointerDeviceType: PointerDeviceType.Touch, IsInContact: true }
+            || _dragSourceRow is not { IsLoaded: true } row || _isClosed || _busyNow || _touchDragging) return;
+        _touchHoldArmed = true;
+        _pendingRowMarquee = null;
+        row.CancelDirectManipulations();
+    }
+
+    private bool HandleTouchDragMove(PointerRoutedEventArgs args)
+    {
+        if (args.Pointer.PointerDeviceType != PointerDeviceType.Touch) return false;
+        if (_touchPointer?.PointerId != args.Pointer.PointerId || _dragSourceRow is null || _touchDragging) return true;
+        var point = args.GetCurrentPoint(_items);
+        if (!point.IsInContact || (Math.Abs(point.Position.X - _touchStart.X) < TouchMarqueeThreshold
+            && Math.Abs(point.Position.Y - _touchStart.Y) < TouchMarqueeThreshold)) return true;
+        if (!_touchHoldArmed)
+        {
+            EndTouchContact(args.Pointer);
+            return true;
+        }
+        args.Handled = true;
+        StartContactDrag();
+        return true;
+    }
+
+    private void ResetTouchHold()
+    {
+        _touchHoldTimer.Stop();
+        _touchHoldArmed = false;
+    }
+
+    // Pen still uses the ListView recognizer.
     private void OnTouchDragItemsStarting(object sender, DragItemsStartingEventArgs args)
     {
         args.Cancel = true;
+        if (_touchPointer?.PointerDeviceType == PointerDeviceType.Pen) StartContactDrag();
+    }
+
+    private void StartContactDrag()
+    {
         if (_touchPointer is not { } pointer || !NativeFileDrag.IsTouchContactActive || !NativeFileDrag.IsLeftButtonDown
             || _dragSourceRow is not { Tag: YuWangItem item } row || _isClosed || _busyNow || _currentFolder is null)
             return;
+        ResetTouchHold();
+        _fileSelectionGesture = null;
         _dragSourceRow = null;
         _itemMenu.Hide();
         _touchDragging = true; _touchPollOwnsContact = false; _touchPollState = null;

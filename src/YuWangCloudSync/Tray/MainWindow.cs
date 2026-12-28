@@ -727,8 +727,7 @@ internal sealed partial class MainWindow : Window
         _items.KeyDown += OnListKeyDown;
         _items.CanDragItems = false;
         _items.AddHandler(UIElement.PointerEnteredEvent,
-            new PointerEventHandler((_, args) => _items.CanDragItems = IsContactPointer(args.Pointer)
-                && (args.Pointer.PointerDeviceType != PointerDeviceType.Touch || CanDragTouchFile)),
+            new PointerEventHandler((_, args) => _items.CanDragItems = args.Pointer.PointerDeviceType == PointerDeviceType.Pen),
             handledEventsToo: true);
         _items.DragItemsStarting += OnTouchDragItemsStarting;
         ScrollViewer.SetIsHorizontalScrollChainingEnabled(_items, false);
@@ -737,12 +736,13 @@ internal sealed partial class MainWindow : Window
         _items.Unloaded += (_, _) => DetachFileScrollViewer();
         _dragIntentTimer.Tick += (_, _) => CheckDragIntent();
         _dragProgressTimer.Tick += (_, _) => UpdateDragPreparationProgress();
+        _touchHoldTimer.Tick += (_, _) => ArmTouchDrag();
         _touchDragTracker.Tick += (_, _) => PollTouchDragContact();
         _items.AddHandler(UIElement.PointerMovedEvent,
             new PointerEventHandler((_, args) =>
             {
                 if (_dragSourceRow is not null) _dragPointer = args.GetCurrentPoint(_items);
-                CheckDragIntent();
+                if (!HandleTouchDragMove(args)) CheckDragIntent();
             }), handledEventsToo: true);
         // Capture the recognized touch on the window root. This keeps XAML pointer movement and
         // lift routed back to the app even when the finger leaves the list or crosses into Explorer.
@@ -1056,7 +1056,11 @@ internal sealed partial class MainWindow : Window
         + ItemContentRightPadding + FileColumnSpacing * (_fileColumnWidths.Length - 1)
         + (_items.SelectionMode == ListViewSelectionMode.Multiple ? MultiSelectContentOffset : 0);
 
-    private double FileColumnChromeWidth => ListHorizontalMargin * 2 + FileRowChromeWidth + 20;
+    // Leave a finger-width target beside the last column even with a vertical scrollbar.
+    private const double FileScrollBarReserve = 16;
+    private const double FileGutterWidth = 24;
+    private double FileColumnChromeWidth => ListHorizontalMargin * 2 + FileRowChromeWidth
+        + FileScrollBarReserve + FileGutterWidth;
 
     private double EffectiveFileColumnWidth(int index) => index == 0 && _fileColumnWidths[0] == 0
         ? Math.Max(MinimumFileColumnWidths[0], _fileScroller.ActualWidth - FileColumnChromeWidth
@@ -2029,6 +2033,7 @@ internal sealed partial class MainWindow : Window
         _fileSelectionGesture = null;
         _fileRenderVersion++;
         _fileRows.Clear();
+        _marqueeGutter.Visibility = Visibility.Collapsed;
         ResetFileAvailabilityRows();
         var filter = _search.Text?.Trim() ?? "";
         ListViewItem[] rows;
@@ -2079,6 +2084,7 @@ internal sealed partial class MainWindow : Window
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             UseLayoutRounding = true,
         };
+        container.SizeChanged += OnFileRowSizeChanged;
         _fileRows.Add(cells);
         return container;
     }
@@ -2583,6 +2589,7 @@ internal sealed partial class MainWindow : Window
     {
         if (args.Handled) return;
         args.Handled = true;
+        if (_touchDragging) return;
         RunContextMenu(() =>
         {
             if (_busyNow || _isClosed || _currentFolder is null || container.Tag is not YuWangItem) return;
@@ -2931,13 +2938,15 @@ internal sealed partial class MainWindow : Window
         PrepareFileSelectionGesture(row);
         // Checkbox gestures select only; they must never prepare or start a file drag.
         if (IsFileSelectionCheckboxHit(row, args.GetCurrentPoint(row).Position)) return;
-        if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch && !CanDragTouchFile) return;
         if (contact) BeginTouchContact(args);
         _dragSourceRow = row;
         _dragPointer = point;
         _dragPressPosition = NativeFileDrag.CursorPosition;
-        // A touch press may begin a pan; the list's drag recognizer decides (OnTouchDragItemsStarting),
-        // and a tap selects through the list itself.
+        if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch)
+        {
+            _touchStart = point.Position;
+            _touchHoldTimer.Start();
+        }
         if (contact) return;
         _dragIntentTimer.Start();
         // Let the list handle a click once. SelectDragSource runs only after the
