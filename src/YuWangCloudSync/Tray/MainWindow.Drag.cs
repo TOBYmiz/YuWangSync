@@ -428,7 +428,7 @@ internal sealed partial class MainWindow
 
     // Direct manipulation can consume pointer moves. Once either viewer pans,
     // drop the candidate for this contact even if it scrolls back to the start.
-    private void OnFileViewChanging(object sender, ScrollViewerViewChangingEventArgs args)
+    private void OnFileViewChanging(object? sender, ScrollViewerViewChangingEventArgs args)
     {
         if (_touchDragging || _touchPointer is not { PointerDeviceType: PointerDeviceType.Touch } pointer) return;
         var moved = ReferenceEquals(sender, _fileScroller)
