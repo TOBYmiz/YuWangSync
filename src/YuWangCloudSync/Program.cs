@@ -1435,18 +1435,18 @@ internal static class Program
                 WinUiUiHost.ReportAccountSwitch("正在停止当前账户…", 5);
                 await _preFetchGate.WaitAsync();
                 _preFetchGate.Release();
-                WinUiUiHost.ReportAccountSwitch("正在清理同步目录…", null, "已清理 0 项");
+                WinUiUiHost.ReportAccountSwitch("正在清理同步目录…", null, "已清理0项");
                 var reportedAt = Stopwatch.GetTimestamp();
                 var cleanup = AccountSwitchCleanup.Run(_ctx.SyncRootPath, (deleted, failed) =>
                 {
                     if (Stopwatch.GetElapsedTime(reportedAt).TotalMilliseconds < 100) return;
                     reportedAt = Stopwatch.GetTimestamp();
                     WinUiUiHost.ReportAccountSwitch("正在清理同步目录…", null,
-                        $"已清理 {deleted:N0} 项，失败 {failed:N0} 项");
+                        $"已清理{deleted:N0}项，失败{failed:N0}项");
                 }, message => Log.Debug("{Message}", message));
                 if (cleanup.Failed == 0)
                 {
-                    WinUiUiHost.ReportAccountSwitch("正在保存新账户配置…", 40, $"已清理 {cleanup.Deleted:N0} 项");
+                    WinUiUiHost.ReportAccountSwitch("正在保存新账户配置…", 40, $"已清理{cleanup.Deleted:N0}项");
                     _cache?.ClearContentCache();
                     _ctx = accountSwitch;
                     SaveConfig();
@@ -1456,7 +1456,7 @@ internal static class Program
                 else
                 {
                     Log.Error("账户切换清理失败 {Failures} 项；没有写入新账户配置，也不会自动重启", cleanup.Failed);
-                    await WinUiUiHost.FinishAccountSwitchAsync($"有 {cleanup.Failed:N0} 项未能清理，已取消切换。\n"
+                    await WinUiUiHost.FinishAccountSwitchAsync($"有{cleanup.Failed:N0}项未能清理，已取消切换。\n"
                         + string.Join("\n", cleanup.Errors));
                 }
             }

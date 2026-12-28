@@ -145,10 +145,10 @@ internal sealed partial class MainWindow : Window
     };
 
     // Address bar
-    private readonly Button _back = NewIconButton("\uE72B", "后退 (Alt+←)");
-    private readonly Button _forward = NewIconButton("\uE72A", "前进 (Alt+→)");
-    private readonly Button _up = NewIconButton("\uE74A", "上一级 (Alt+↑)");
-    private readonly Button _refresh = NewIconButton("\uE72C", "刷新 (F5)");
+    private readonly Button _back = NewIconButton("\uE72B", "后退(Alt+←)");
+    private readonly Button _forward = NewIconButton("\uE72A", "前进(Alt+→)");
+    private readonly Button _up = NewIconButton("\uE74A", "上一级(Alt+↑)");
+    private readonly Button _refresh = NewIconButton("\uE72C", "刷新(F5)");
     private readonly StackPanel _breadcrumbItems = new()
     {
         Name = "CloudLocationBreadcrumb",
@@ -1201,7 +1201,7 @@ internal sealed partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden,
         };
-        ToolTipService.SetToolTip(button, tooltip);
+        ToolTipService.SetToolTip(button, MixedText.Content(tooltip));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tooltip);
         return button;
     }
@@ -1326,8 +1326,8 @@ internal sealed partial class MainWindow : Window
 
             var diskCount = _diskTree.Count(node => node.IsDisk);
             if (diskCount == 0)
-                ShowInfo(InfoBarSeverity.Warning, "未找到云端磁盘", "请检查账号、服务器和 TypeId 设置。");
-            SetStatus(diskCount == 0 ? "" : $"已加载 {diskCount} 个云端磁盘");
+                ShowInfo(InfoBarSeverity.Warning, "未找到云端磁盘", "请检查账号、服务器和TypeId设置。");
+            SetStatus(diskCount == 0 ? "" : $"已加载{diskCount}个云端磁盘");
             RenderBreadcrumbs();
             UpdatePermissionBadge();
             RenderItems();
@@ -2500,15 +2500,15 @@ internal sealed partial class MainWindow : Window
         if (_currentFolder is null)
         {
             _summary.Text = _currentNode is { } grouping
-                ? $"显示 {_visibleCount} / {grouping.Children.Count} 个项目" : "";
+                ? $"显示{_visibleCount} / {grouping.Children.Count}个项目" : "";
             return;
         }
         var text = _visibleCount == _currentItems.Count
-            ? $"{_currentItems.Count} 个项目"
-            : $"显示 {_visibleCount} / {_currentItems.Count} 个项目";
+            ? $"{_currentItems.Count}个项目"
+            : $"显示{_visibleCount} / {_currentItems.Count}个项目";
         if (selected.Count > 0)
         {
-            text += $"  ·  已选择 {selected.Count} 项";
+            text += $"  ·  已选择{selected.Count}项";
             var bytes = selected.Where(item => !item.IsFolder).Sum(item => item.Size ?? 0);
             if (bytes > 0) text += $"（{FormatSize(bytes)}）";
         }
@@ -2999,7 +2999,7 @@ internal sealed partial class MainWindow : Window
             ShowInfo(InfoBarSeverity.Warning, "无法上传", "尚未连接，请稍后重试。");
             return;
         }
-        await RunBusyAsync($"正在上传 {items.Count} 项…", async () =>
+        await RunBusyAsync($"正在上传{items.Count}项…", async () =>
         {
             var errors = new List<string>();
             foreach (var item in items)
@@ -3008,8 +3008,8 @@ internal sealed partial class MainWindow : Window
                 catch (Exception error) { errors.Add($"{item.Name}：{error.Message}"); }
             }
             await RefreshCurrentFolderCoreAsync(client, folder);
-            if (errors.Count == 0) SetStatus($"已上传 {items.Count} 项");
-            else ShowInfo(InfoBarSeverity.Warning, $"有 {errors.Count} 项未能上传", JoinFailures(errors, "\n"));
+            if (errors.Count == 0) SetStatus($"已上传{items.Count}项");
+            else ShowInfo(InfoBarSeverity.Warning, $"有{errors.Count}项未能上传", JoinFailures(errors, "\n"));
         }, "上传失败");
     }
 
@@ -3191,7 +3191,7 @@ internal sealed partial class MainWindow : Window
             {
                 new TextBlock
                 {
-                    Text = selected.Count == 1 ? $"将“{selected[0].Name}”移动到：" : $"将选中的 {selected.Count} 项移动到：",
+                    Text = selected.Count == 1 ? $"将“{selected[0].Name}”移动到：" : $"将选中的{selected.Count}项移动到：",
                     TextWrapping = TextWrapping.Wrap,
                 },
                 targetPicker,
@@ -3219,7 +3219,7 @@ internal sealed partial class MainWindow : Window
             if (_currentFolder is { } current && current.Disk.Id == destination.Disk.Id
                 && current.Id == destination.Id && _folderNodes.ContainsKey(current.NavigationNode))
                 await RefreshCurrentFolderCoreAsync(client, current);
-            SetStatus($"已移动 {selected.Count} 项到“{destination.Name}”");
+            SetStatus($"已移动{selected.Count}项到“{destination.Name}”");
         }, "移动失败");
     }
 
@@ -3232,10 +3232,10 @@ internal sealed partial class MainWindow : Window
         var parent = target.Parent;
         var client = Client;
         if (client is null || !client.IsLoggedIn) return;
-        var prompt = selected.Count == 1 ? $"删除“{selected[0].Name}”？" : $"删除这 {selected.Count} 项？";
+        var prompt = selected.Count == 1 ? $"删除“{selected[0].Name}”？" : $"删除这{selected.Count}项？";
         if (await ShowConfirmDialogAsync(prompt, "将从云端删除，无法撤销。", "删除") != ContentDialogResult.Primary) return;
         if (!CanWriteItems(target)) return;
-        await RunBusyAsync($"正在删除 {selected.Count} 项…", async () =>
+        await RunBusyAsync($"正在删除{selected.Count}项…", async () =>
         {
             var failures = new List<string>();
             foreach (var item in selected)
@@ -3244,8 +3244,8 @@ internal sealed partial class MainWindow : Window
                     failures.Add(item.Name);
             }
             await RefreshItemParentAsync(client, parent);
-            if (failures.Count == 0) SetStatus($"已删除 {selected.Count} 项");
-            else ShowInfo(InfoBarSeverity.Warning, $"有 {failures.Count} 项未能删除", JoinFailures(failures, "、"));
+            if (failures.Count == 0) SetStatus($"已删除{selected.Count}项");
+            else ShowInfo(InfoBarSeverity.Warning, $"有{failures.Count}项未能删除", JoinFailures(failures, "、"));
         }, "删除失败");
     }
 
@@ -3280,12 +3280,12 @@ internal sealed partial class MainWindow : Window
         if (!Directory.Exists(downloadsFolder)) downloadsFolder = userProfile;
         var destination = await FolderPicker.PickAsync(owner, "选择另存为位置", downloadsFolder);
         if (string.IsNullOrWhiteSpace(destination) || !IsItemTargetAvailable(target)) return;
-        await RunBusyAsync($"正在另存 {selected.Count} 项…", async () =>
+        await RunBusyAsync($"正在另存{selected.Count}项…", async () =>
         {
             foreach (var item in selected)
                 await DownloadEntryAsync(parent.Disk.Id, item, destination);
             SetStatus("");
-            ShowInfo(InfoBarSeverity.Success, "另存为完成", $"已保存 {selected.Count} 项到“{destination}”。",
+            ShowInfo(InfoBarSeverity.Success, "另存为完成", $"已保存{selected.Count}项到“{destination}”。",
                 "打开文件夹", () => Process.Start(new ProcessStartInfo(destination) { UseShellExecute = true }));
         }, "另存为失败");
     }
@@ -3466,7 +3466,7 @@ internal sealed partial class MainWindow : Window
     }
 
     private static string JoinFailures(IReadOnlyList<string> failures, string separator)
-        => string.Join(separator, failures.Take(3)) + (failures.Count > 3 ? $" 等 {failures.Count} 项" : "");
+        => string.Join(separator, failures.Take(3)) + (failures.Count > 3 ? $" 等{failures.Count}项" : "");
 
     private void SetTransferProgress(string text, double percent, string? fileName = null)
     {
@@ -3499,6 +3499,7 @@ internal sealed partial class MainWindow : Window
         }
         else _infoBar.ActionButton = null;
         OpenInfoBar();
+        MixedText.WatchMessage(_infoBar);
         if (severity != InfoBarSeverity.Success) return;
         _infoBarCloseTimer.Start();
         StartInfoBarCountdown();

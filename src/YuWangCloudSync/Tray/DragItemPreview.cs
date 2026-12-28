@@ -130,13 +130,14 @@ internal sealed partial class DragItemPreview : IDisposable
         var nameWidth = MaxWidthDip - 2 * Padding - IconSize - Spacing;
         var count = itemCount > 1 ? new TextBlock
         {
-            Text = $"等 {itemCount} 项",
+            Text = $"等{itemCount}项",
             TextWrapping = TextWrapping.NoWrap,
             VerticalAlignment = VerticalAlignment.Center,
         } : null;
         if (count is not null)
         {
             // Reserve the count before measuring the name, so only the name ellipsizes.
+            MixedText.Watch(count);
             count.Measure(new Size(double.PositiveInfinity, HeightDip));
             nameWidth = Math.Max(0, nameWidth - count.DesiredSize.Width - Spacing);
         }
@@ -157,6 +158,7 @@ internal sealed partial class DragItemPreview : IDisposable
                 },
             },
         };
+        MixedText.Watch((TextBlock)content.Children[1]);
         if (count is not null) content.Children.Add(count);
         return new Border
         {
@@ -236,7 +238,7 @@ internal sealed partial class DragItemPreview : IDisposable
         var width = preview._card.ActualWidth;
         checks.Add(new("Multi-file preview keeps the item count visible after filename trimming",
             width > 0 && width <= MaxWidthDip && text.Text == longName && text.TextTrimming == TextTrimming.CharacterEllipsis
-            && count.Text == "等 123 项" && count.ActualWidth > 0 && countSlot.X > 0 && countRight <= width,
+            && count.Text == "等123项" && count.ActualWidth > 0 && countSlot.X > 0 && countRight <= width,
             $"Width={width:F0} DIP; name max={text.MaxWidth:F0} DIP; count='{count.Text}'; count right={countRight:F0} DIP."));
         var frame = GetWindowLongW(preview.Handle, WindowStyle) & WindowFrame;
         var dwmBorderHidden = preview._hideDwmBorderResult >= 0;

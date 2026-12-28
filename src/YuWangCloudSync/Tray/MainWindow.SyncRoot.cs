@@ -171,7 +171,7 @@ internal sealed partial class MainWindow
     {
         if (completed is not { } done || total <= 0) return new("\uE896", null, "正在下载");
         var percent = Math.Clamp(done * 100d / total, 0, 100);
-        return new("\uE896", Math.Min(percent, 99.5), $"正在下载 {percent:F0}% · {FormatSize(done)} / {FormatSize(total)}");
+        return new("\uE896", Math.Min(percent, 99.5), $"正在下载{percent:F0}% · {FormatSize(done)} / {FormatSize(total)}");
     }
 
     private CellActivity? BrowserDownloadActivity(ulong id)
@@ -243,7 +243,7 @@ internal sealed partial class MainWindow
     private async Task HydrateItemsAsync(ItemActionTarget? target)
     {
         if (target is null || !IsItemTargetAvailable(target)) return;
-        await RunBusyAsync($"正在下载 {target.Items.Count} 项到同步目录…", async () =>
+        await RunBusyAsync($"正在下载{target.Items.Count}项到同步目录…", async () =>
         {
             var client = Client ?? throw new IOException("尚未连接到云端。");
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Program.ApplicationCancellationToken);
@@ -271,7 +271,7 @@ internal sealed partial class MainWindow
                     await HydrateSyncRootEntryAsync(client, target.Parent.Disk.Id, target.Parent.Id, item,
                         ancestors, progress.Report, token);
                 SetStatus("");
-                ShowInfo(InfoBarSeverity.Success, "下载完成", $"已将 {target.Items.Count} 项下载到同步目录。");
+                ShowInfo(InfoBarSeverity.Success, "下载完成", $"已将{target.Items.Count}项下载到同步目录。");
             }
             finally
             {
@@ -325,9 +325,9 @@ internal sealed partial class MainWindow
                     return (removed, skipped, freed);
                 }, token);
                 if (_isClosed) return;
-                var detail = removed > 0 ? $"已移除 {removed} 个文件的缓存，释放 {FormatSize(freed)}。"
+                var detail = removed > 0 ? $"已移除{removed}个文件的缓存，释放{FormatSize(freed)}。"
                     : skipped == 0 ? "所选项目没有需要移除的本地缓存。" : "未移除本地缓存。";
-                if (skipped > 0) detail += $" 已跳过 {skipped} 项（可能已固定、正在使用、尚未同步或无法访问）。";
+                if (skipped > 0) detail += $" 已跳过{skipped}项（可能已固定、正在使用、尚未同步或无法访问）。";
                 ShowInfo(skipped > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
                     skipped > 0 ? "部分项目未清理" : "缓存移除完成", detail);
             }

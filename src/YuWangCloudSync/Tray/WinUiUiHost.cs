@@ -78,6 +78,9 @@ internal static class WinUiUiHost
     internal static void AttachDialogToRoot(ContentDialog dialog, FrameworkElement owner)
     {
         dialog.XamlRoot = owner.XamlRoot;
+        if (dialog.Title is string title) dialog.Title = MixedText.Content(title);
+        if (dialog.Content is string message) dialog.Content = MixedText.Content(message);
+        else if (dialog.Content is FrameworkElement body) TextContrast.Watch(body);
         // A popup is a separate branch of the visual tree. Bind the request (Default
         // follows Windows), not an ActualTheme snapshot taken when the dialog opens.
         dialog.SetBinding(FrameworkElement.RequestedThemeProperty, new Microsoft.UI.Xaml.Data.Binding
@@ -660,10 +663,10 @@ internal static class WinUiUiHost
         try
         {
             switchProgress.Activate();
-            switchProgress.Update("正在清理同步目录…", null, "已清理 1,234 项，失败 0 项");
+            switchProgress.Update("正在清理同步目录…", null, "已清理1,234项，失败0项");
             await Task.Delay(100);
             if (saveShots) await SaveWindowPngAsync((FrameworkElement)switchProgress.Content, "account-switch-progress", testRoot);
-            switchProgress.Fail("有 1 项未能清理，已停止切换并保留旧账户配置。\n测试文件.txt：文件正被其他程序占用，请关闭文件后重试。");
+            switchProgress.Fail("有1项未能清理，已停止切换并保留旧账户配置。\n测试文件.txt：文件正被其他程序占用，请关闭文件后重试。");
             await Task.Delay(100);
             if (saveShots) await SaveWindowPngAsync((FrameworkElement)switchProgress.Content, "account-switch-error", testRoot);
             Check("Account switch progress and failure dialog", switchProgress.Content is FrameworkElement { ActualWidth: > 0 },

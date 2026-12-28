@@ -26,7 +26,7 @@ internal sealed class AccountSwitchProgressWindow : Window
             root.RowDefinitions.Add(new RowDefinition { Height = row == 3 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         FrameworkElement[] rows =
         [
-            new TextBlock { Text = $"正在切换到 {account}", FontSize = 20, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = $"正在切换到{account}", FontSize = 20, TextWrapping = TextWrapping.Wrap },
             _stage, _progress,
             new ScrollViewer { Content = _detail, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
@@ -38,7 +38,7 @@ internal sealed class AccountSwitchProgressWindow : Window
             root.Children.Add(rows[row]);
         }
         _close.Click += (_, _) => Close();
-        _timer.Tick += (_, _) => _elapsed.Text = $"已用时 {Stopwatch.GetElapsedTime(_started):m\\:ss}";
+        _timer.Tick += (_, _) => _elapsed.Text = $"已用时{Stopwatch.GetElapsedTime(_started):m\\:ss}";
         _timer.Start();
         Closed += (_, _) => { _timer.Stop(); _dismissed.TrySetResult(); };
         WinUiWindowChrome.Attach(this, root, Title, "\uE8D4");

@@ -20,13 +20,13 @@ internal sealed class AboutWindow : Window
 
     private static readonly (string Component, string License)[] OpenSourceLicenses =
     [
-        ("Microsoft.WindowsAppSDK 及其子包", "随包提供 LICENSE / NOTICE"),
+        ("Microsoft.WindowsAppSDK及其子包", "随包提供LICENSE / NOTICE"),
         ("Vanara", "MIT"),
         ("Microsoft.Data.Sqlite", "MIT"),
-        ("SQLitePCLRaw", "Apache-2.0；SQLite 原生代码处于公共领域"),
+        ("SQLitePCLRaw", "Apache-2.0；SQLite原生代码处于公共领域"),
         ("Serilog 及日志接收器", "Apache-2.0"),
-        ("H.NotifyIcon 及图标依赖", "MIT"),
-        (".NET 支持库", "MIT"),
+        ("H.NotifyIcon及图标依赖", "MIT"),
+        (".NET支持库", "MIT"),
         ("Material UI / Material Icons", "MIT / Apache-2.0"),
     ];
 
@@ -595,8 +595,8 @@ internal sealed class AboutWindow : Window
             return release.TagName;
 
         var dateText = publishedDate.Year == DateTime.Now.Year
-            ? $"{publishedDate.Month} 月 {publishedDate.Day} 日"
-            : $"{publishedDate.Year} 年 {publishedDate.Month} 月 {publishedDate.Day} 日";
+            ? $"{publishedDate.Month}月{publishedDate.Day}日"
+            : $"{publishedDate.Year}年{publishedDate.Month}月{publishedDate.Day}日";
         return release.TagName + " · " + dateText;
     }
 

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
 
 namespace YuWangCloudSync.Tray;
 
@@ -18,6 +19,36 @@ internal static class MixedText
 
     // Cached per label, including when a virtualized row is unloaded and reused.
     private static readonly ConditionalWeakTable<TextBlock, State> States = new();
+
+    internal static object Content(string source, TextWrapping wrapping = TextWrapping.Wrap)
+    {
+        if (PanguSpacing.Boundaries(source) is not { } gaps) return source;
+        var label = new TextBlock { TextWrapping = wrapping };
+        Append(label.Inlines, source, gaps, 0);
+        return label;
+    }
+
+    // InfoBar only exposes strings. Observe its two text presenters after the template loads.
+    internal static void WatchMessage(InfoBar bar)
+    {
+        bar.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (bar.IsLoaded && bar.IsOpen) Visit(bar);
+        });
+
+        void Visit(DependencyObject parent)
+        {
+            if (parent is TextBlock label)
+            {
+                if (label.Text.Length != 0 && (label.Text == bar.Title || label.Text == bar.Message))
+                    Watch(label);
+                return;
+            }
+            if (parent is Button) return;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                Visit(VisualTreeHelper.GetChild(parent, i));
+        }
+    }
 
     internal static void Watch(TextBlock text)
     {

@@ -56,7 +56,7 @@ internal sealed partial class MainWindow
         var copyPaths = sourcePaths.Keys.Select((name, index) => (name,
                 path: Path.Combine(testRoot, $"pointer-drag{suffix}-copied-{index}.bin")))
             .ToDictionary(file => file.name, file => file.path, StringComparer.Ordinal);
-        var expectedCountLabel = sourcePaths.Count > 1 ? $"等 {sourcePaths.Count} 项" : null;
+        var expectedCountLabel = sourcePaths.Count > 1 ? $"等{sourcePaths.Count}项" : null;
         var pointerRoot = (UIElement)Content;
         var traceGate = new object();
         void Trace(string message)

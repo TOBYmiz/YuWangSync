@@ -242,8 +242,8 @@ internal sealed class SettingsWindow : Window
         Add(cacheGrid, NewLabel("保持更新的目录"), 2, 0);
         Add(cacheGrid, manageKeptDirectories, 2, 1);
         _automaticFileCacheCleanup.Content = "自动清理文件缓存";
-        foreach (var (text, hours) in new[] { ("每 8 小时", 8), ("每 12 小时", 12), ("每天", 24), ("每 7 天", 168) })
-            _fileCacheCleanupInterval.Items.Add(new ComboBoxItem { Content = text, Tag = hours });
+        foreach (var (text, hours) in new[] { ("每8小时", 8), ("每12小时", 12), ("每天", 24), ("每7天", 168) })
+            _fileCacheCleanupInterval.Items.Add(new ComboBoxItem { Content = MixedText.Content(text, TextWrapping.NoWrap), Tag = hours });
         Add(cacheGrid, _automaticFileCacheCleanup, 3, 0);
         Add(cacheGrid, _fileCacheCleanupInterval, 3, 1);
         _fileCacheCleanupStatus.Name = "FileCacheCleanupStatusTextBlock";
@@ -301,7 +301,7 @@ internal sealed class SettingsWindow : Window
         AddCard(content, "功能", featuresGrid);
 
         var cloudGrid = NewGrid(RowHeight, 0, RowHeight, 0);
-        Add(cloudGrid, NewLabel("顶层目录 TypeId"), 0, 0);
+        Add(cloudGrid, NewLabel("顶层目录TypeId"), 0, 0);
         Add(cloudGrid, TypeIdRow(), 0, 1);
         Add(cloudGrid, NewNote("同步目录顶层对应的云端目录。"), 1, 0, 2);
         Add(cloudGrid, NewLabel("显示名称"), 2, 0);
@@ -631,9 +631,9 @@ internal sealed class SettingsWindow : Window
 
     private async Task ShowTypeIdDetailAsync()
     {
-        await ShowMessageAsync("TypeId 说明",
-            "决定同步目录顶层对应的云端目录，默认 0 表示根目录。\n"
-            + "获取方法：在网页端按 F12 打开开发者工具，切换到“网络”，打开目标目录，在 fmsDiskInfoIndexAction.do 请求地址中找到 TypeId。\n"
+        await ShowMessageAsync("TypeId说明",
+            "决定同步目录顶层对应的云端目录，默认0表示根目录。\n"
+            + "获取方法：在网页端按F12打开开发者工具，切换到“网络”，打开目标目录，在fmsDiskInfoIndexAction.do请求地址中找到TypeId。\n"
             + "修改后会重建同步目录并清理缓存。填写无效值会导致目录为空。");
     }
 
@@ -847,9 +847,9 @@ internal sealed class SettingsWindow : Window
         refreshMinutes = int.TryParse(_directoryRefreshInterval.Text, out var refreshValue) ? refreshValue : 0;
         containerTypeId = 0;
         if (refreshMinutes is < 1 or > 60)
-            return "刷新间隔须为 1—60 分钟。";
+            return "刷新间隔须为1—60分钟。";
         if (!ulong.TryParse(_containerTypeId.Text.Trim(), out containerTypeId))
-            return "TypeId 必须是整数。";
+            return "TypeId必须是整数。";
         return null;
     }
 
@@ -860,12 +860,12 @@ internal sealed class SettingsWindow : Window
         try
         {
             _containerTypeId.Text = "not-an-id";
-            if (ValidateEditableValues(out _, out _) != "TypeId 必须是整数。") return false;
+            if (ValidateEditableValues(out _, out _) != "TypeId必须是整数。") return false;
             _containerTypeId.Text = "0";
             if (ValidateEditableValues(out _, out var zeroTypeId) is not null || zeroTypeId != 0) return false;
             _containerTypeId.Text = originalTypeId;
             _directoryRefreshInterval.Text = "0";
-            return ValidateEditableValues(out _, out _) == "刷新间隔须为 1—60 分钟。";
+            return ValidateEditableValues(out _, out _) == "刷新间隔须为1—60分钟。";
         }
         finally
         {
@@ -1014,6 +1014,7 @@ internal sealed class SettingsWindow : Window
         _status.Severity = severity;
         _status.Message = message;
         _status.IsOpen = !string.IsNullOrWhiteSpace(message);
+        if (_status.IsOpen) MixedText.WatchMessage(_status);
     }
 
     internal async Task CompleteApplyAsync(bool ok, string message, bool closeOnSuccess)

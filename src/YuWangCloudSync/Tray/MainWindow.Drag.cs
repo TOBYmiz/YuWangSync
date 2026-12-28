@@ -53,7 +53,7 @@ internal sealed partial class MainWindow
         if (progress.Percent is { } percent)
             text += $" {percent:F2}% · {FormatSize(progress.CompletedBytes)} / {FormatSize(progress.TotalBytes)}";
         if (progress.TotalFiles > 0 && progress.TotalBytes is not null)
-            text += $" · 已完成 {progress.CompletedFiles}/{progress.TotalFiles} 个文件";
+            text += $" · 已完成{progress.CompletedFiles}/{progress.TotalFiles}个文件";
         SetTransferProgress(text, progress.Percent ?? 0, progress.FileName);
         _transferProgress.IsIndeterminate = progress.Percent is null;
         _dragProgressShown = true;
