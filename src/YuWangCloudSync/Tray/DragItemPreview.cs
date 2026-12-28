@@ -19,7 +19,7 @@ internal sealed partial class DragItemPreview : IDisposable
     private const double Padding = 10, IconSize = 20, Spacing = 12;
     private const int WindowStyle = -16, ExtendedWindowStyle = -20;
     private const int WindowFrame = 0x00C40000; // WS_BORDER | WS_DLGFRAME | WS_THICKFRAME
-    private const uint DwmCornerPreference = 33, DwmBorderColor = 34;
+    private const uint DwmNcRenderingPolicy = 2, DwmCornerPreference = 33, DwmBorderColor = 34;
     private static readonly SubclassProc HitTestSubclass = HandleHitTest;
     private const uint NoActivate = 0x0010, NoSize = 0x0001, NoZOrder = 0x0004, FrameChanged = 0x0020;
     private readonly Window _window;
@@ -70,21 +70,13 @@ internal sealed partial class DragItemPreview : IDisposable
                 | 0x080000A0 /* NOACTIVATE | TOOLWINDOW | TRANSPARENT */);
             SetWindowLongW(Handle, WindowStyle, GetWindowLongW(Handle, WindowStyle) & ~WindowFrame);
             _hideDwmBorderResult = DwmSetWindowAttribute(Handle, DwmBorderColor, in NoDwmBorder, sizeof(uint));
-            _ = DwmSetWindowAttribute(Handle, DwmCornerPreference, in UseOwnCorners, sizeof(uint));
             if (!SetWindowSubclass(Handle, HitTestSubclass, 1, 0))
                 throw new Win32Exception("无法设置拖放预览的鼠标穿透。");
             var cursor = NativeFileDrag.CursorPosition;
             var position = Locate(cursor);
             if (!SetWindowPos(Handle, -1, position.X, position.Y, Width, Height, NoActivate | FrameChanged))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
-            var diameter = (int)Math.Round(2 * CornerRadiusDip * scale);
-            var region = CreateRoundRectRgn(0, 0, Width + 1, Height + 1, diameter, diameter);
-            if (region == 0) throw new Win32Exception("无法创建拖放预览圆角区域。");
-            if (SetWindowRgn(Handle, region, false) == 0)
-            {
-                DeleteObject(region);
-                throw new Win32Exception("无法应用拖放预览圆角区域。");
-            }
+            ApplyWindowEdges(scale);
             _lastPosition = cursor;
             appWindow.Show(activateWindow: false);
             // Show initializes the WinUI HWND and can re-enable it. Do not let the
@@ -94,7 +86,30 @@ internal sealed partial class DragItemPreview : IDisposable
         catch { Dispose(); throw; }
     }
 
-    private static readonly uint NoDwmBorder = 0xFFFFFFFE, UseOwnCorners = 1;
+    private static readonly uint NoDwmBorder = 0xFFFFFFFE, RoundCorners = 2, EnableNcRendering = 2;
+
+    private void ApplyWindowEdges(double scale)
+    {
+        // A binary HWND region prevents DWM from compositing smooth corners and a shadow.
+        // Keep a one-pixel composition margin without painting a visible window border.
+        if (DwmSetWindowAttribute(Handle, DwmCornerPreference, in RoundCorners, sizeof(uint)) >= 0)
+        {
+            _ = DwmSetWindowAttribute(Handle, DwmNcRenderingPolicy, in EnableNcRendering, sizeof(uint));
+            var margins = new Margins { Left = 1, Right = 1, Top = 1, Bottom = 1 };
+            _ = DwmExtendFrameIntoClientArea(Handle, in margins);
+            return;
+        }
+
+        // Older Windows builds have no native corner preference.
+        var diameter = (int)Math.Round(2 * CornerRadiusDip * scale);
+        var region = CreateRoundRectRgn(0, 0, Width + 1, Height + 1, diameter, diameter);
+        if (region == 0) throw new Win32Exception("无法创建拖放预览圆角区域。");
+        if (SetWindowRgn(Handle, region, false) == 0)
+        {
+            DeleteObject(region);
+            throw new Win32Exception("无法应用拖放预览圆角区域。");
+        }
+    }
 
     private static nint HandleHitTest(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data)
     {
@@ -315,6 +330,8 @@ internal sealed partial class DragItemPreview : IDisposable
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)] private struct Margins { internal int Left, Right, Top, Bottom; }
+    [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(nint hwnd, in Margins margins);
     [StructLayout(LayoutKind.Sequential)] private struct PointI { internal int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct RectI { internal int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { internal uint Size; internal RectI Monitor, Work; internal uint Flags; }
