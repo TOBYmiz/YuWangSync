@@ -335,6 +335,7 @@ internal sealed partial class MainWindow
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            TextContrast.Watch(name);
             Grid.SetColumn(name, 1);
             content.Children.Add(name);
             var button = new Button

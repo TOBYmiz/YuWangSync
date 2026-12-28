@@ -12,6 +12,7 @@ public sealed partial class NavigationTemplates : ResourceDictionary
 
     private void OnNavigationRowLoaded(object sender, RoutedEventArgs args)
     {
+        TextContrast.OnLoaded(sender, args);
         for (var parent = VisualTreeHelper.GetParent((DependencyObject)sender); parent is not null;
              parent = VisualTreeHelper.GetParent(parent))
         {

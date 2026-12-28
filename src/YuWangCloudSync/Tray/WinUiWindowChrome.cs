@@ -85,6 +85,7 @@ internal static class WinUiWindowChrome
         layout.Children.Add(titleBar);
         Grid.SetRow(content, 1);
         layout.Children.Add(content);
+        TextContrast.Watch(layout);
         window.Content = layout;
         window.ExtendsContentIntoTitleBar = true;
         window.SystemBackdrop = new MicaBackdrop();

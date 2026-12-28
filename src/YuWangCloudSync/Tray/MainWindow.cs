@@ -1575,7 +1575,7 @@ internal sealed partial class MainWindow : Window
 
             var segment = new Button
             {
-                Content = label,
+                Content = TextContrast.Host(label),
                 Style = WinUiUiHost.GetStyleResource("SubtleButtonStyle"),
                 Padding = new Thickness(6, 3, 6, 4),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -2093,6 +2093,7 @@ internal sealed partial class MainWindow : Window
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             UseLayoutRounding = true,
         };
+        TextContrast.Watch(cells);
         container.SizeChanged += OnFileRowSizeChanged;
         _fileRows.Add(cells);
         return container;

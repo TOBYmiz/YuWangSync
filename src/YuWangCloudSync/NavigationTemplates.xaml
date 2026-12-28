@@ -8,25 +8,33 @@
             <DataTemplate x:Key="YuWangNavigationRootTemplate" x:DataType="controls:TreeViewNode">
                 <StackPanel Loaded="OnNavigationRowLoaded" Orientation="Horizontal" Spacing="10" ToolTipService.ToolTip="{x:Bind Content, Mode=OneWay}">
                     <FontIcon Glyph="&#xE753;" FontSize="16" VerticalAlignment="Center" />
-                    <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Grid VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </Grid>
                 </StackPanel>
             </DataTemplate>
             <DataTemplate x:Key="YuWangNavigationContainerTemplate" x:DataType="controls:TreeViewNode">
                 <StackPanel Loaded="OnNavigationRowLoaded" Orientation="Horizontal" Spacing="10" ToolTipService.ToolTip="{x:Bind Content, Mode=OneWay}">
                     <FontIcon Glyph="&#xE8F1;" FontSize="16" VerticalAlignment="Center" />
-                    <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Grid VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </Grid>
                 </StackPanel>
             </DataTemplate>
             <DataTemplate x:Key="YuWangNavigationDiskTemplate" x:DataType="controls:TreeViewNode">
                 <StackPanel Loaded="OnNavigationRowLoaded" Orientation="Horizontal" Spacing="10" ToolTipService.ToolTip="{x:Bind Content, Mode=OneWay}">
                     <FontIcon Glyph="&#xEDA2;" FontSize="16" VerticalAlignment="Center" />
-                    <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Grid VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </Grid>
                 </StackPanel>
             </DataTemplate>
             <DataTemplate x:Key="YuWangNavigationFolderTemplate" x:DataType="controls:TreeViewNode">
                 <StackPanel Loaded="OnNavigationRowLoaded" Orientation="Horizontal" Spacing="10" ToolTipService.ToolTip="{x:Bind Content, Mode=OneWay}">
                     <FontIcon Glyph="&#xE8B7;" FontSize="16" VerticalAlignment="Center" />
-                    <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Grid VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Content, Mode=OneWay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </Grid>
                 </StackPanel>
             </DataTemplate>
 </ResourceDictionary>
