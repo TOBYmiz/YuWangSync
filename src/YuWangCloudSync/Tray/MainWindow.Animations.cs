@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
@@ -21,6 +22,7 @@ internal sealed partial class MainWindow
     private readonly Dictionary<TreeViewNode, HashSet<TreeViewNode>> _navigationExpandAnimations = [];
     private readonly Dictionary<TreeViewNode, long> _navigationExpandStarted = [];
     private bool _navigationLayoutHooked;
+    private TreeViewNode? _fileListEntranceNode;
 
     private readonly Border _infoBarCountdown = new()
     {
@@ -85,14 +87,15 @@ internal sealed partial class MainWindow
             return;
         }
         _infoBarHost.Height = _infoBarHeightFrom;
-        _infoBarAnimationStarted = Environment.TickCount64;
+        // TickCount64 advances only every ~16 ms, which repeats or skips frames on fast displays.
+        _infoBarAnimationStarted = Stopwatch.GetTimestamp();
         _infoBarAnimating = true;
         CompositionTarget.Rendering += OnInfoBarRendering;
     }
 
     private void OnInfoBarRendering(object? sender, object args)
     {
-        var progress = Math.Clamp((Environment.TickCount64 - _infoBarAnimationStarted)
+        var progress = Math.Clamp(Stopwatch.GetElapsedTime(_infoBarAnimationStarted).TotalMilliseconds
             / InfoBarTransitionMilliseconds, 0, 1);
         var eased = 1 - Math.Pow(1 - progress, 3);
         _infoBarHost.Height = _infoBarHeightFrom + (_infoBarHeightTo - _infoBarHeightFrom) * eased;
@@ -132,6 +135,23 @@ internal sealed partial class MainWindow
         _infoBarHost.Height = 0;
         _infoBarHost.Opacity = 0;
         _infoBarTranslation.Y = -6;
+    }
+
+    /// <summary>Fades the list in once per opened location; refresh, sort and filter stay instant.</summary>
+    private void AnimateFileListEntrance()
+    {
+        // Wait for the listing rather than spending the entrance on an empty, loading list.
+        if (_busyNow && _visibleCount == 0) return;
+        if (ReferenceEquals(_fileListEntranceNode, _currentNode)) return;
+        _fileListEntranceNode = _currentNode;
+        if (_visibleCount > 0) UiAnimations.FadeIn(_items);
+    }
+
+    private static void ShowWithFade(UIElement element)
+    {
+        if (element.Visibility == Visibility.Visible) return;
+        element.Visibility = Visibility.Visible;
+        UiAnimations.FadeIn(element);
     }
 
     private void QueueNavigationExpandAnimation(TreeViewNode node)

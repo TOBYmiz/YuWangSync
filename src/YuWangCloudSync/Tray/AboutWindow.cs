@@ -1001,14 +1001,7 @@ internal sealed class AboutWindow : Window
     }
 
     private static void AnimateOpacity(UIElement element, float targetOpacity)
-    {
-        var compositor = CompositionTarget.GetCompositorForCurrentThread();
-        var animation = compositor.CreateScalarKeyFrameAnimation();
-        animation.InsertKeyFrame(1f, targetOpacity);
-        animation.Duration = TimeSpan.FromMilliseconds(UpdateFadeMilliseconds);
-        animation.Target = "Opacity";
-        element.StartAnimation(animation);
-    }
+        => UiAnimations.FadeTo(element, targetOpacity, UpdateFadeMilliseconds);
 
     private sealed record UpdateButtonVisual(Grid Content, TextBlock Label, ProgressRing Progress, TextBlock Percent);
 }

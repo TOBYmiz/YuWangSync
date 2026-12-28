@@ -1088,14 +1088,7 @@ internal sealed class SettingsWindow : Window
     }
 
     private static void AnimateOpacity(UIElement element, float targetOpacity)
-    {
-        var compositor = CompositionTarget.GetCompositorForCurrentThread();
-        var animation = compositor.CreateScalarKeyFrameAnimation();
-        animation.InsertKeyFrame(1f, targetOpacity);
-        animation.Duration = TimeSpan.FromMilliseconds(ApplyFadeMilliseconds);
-        animation.Target = "Opacity";
-        element.StartAnimation(animation);
-    }
+        => UiAnimations.FadeTo(element, targetOpacity, ApplyFadeMilliseconds);
 
     private async Task RestoreApplyButtonAfterDelayAsync(int stateVersion)
     {

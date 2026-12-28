@@ -57,10 +57,10 @@ internal sealed partial class MainWindow
         _favoritesChevron.Glyph = "\uE76C";
         _favoritesChevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
         _favoritesChevron.RenderTransform = _favoritesChevronRotation;
-        _favoritesBody.SizeChanged += (_, _) => _favoritesBody.Clip = new RectangleGeometry
-        {
-            Rect = new Windows.Foundation.Rect(0, 0, _favoritesBody.ActualWidth, _favoritesBody.ActualHeight),
-        };
+        var favoritesClip = new RectangleGeometry();
+        _favoritesBody.Clip = favoritesClip;
+        _favoritesBody.SizeChanged += (_, args) => favoritesClip.Rect =
+            new Windows.Foundation.Rect(0, 0, args.NewSize.Width, args.NewSize.Height);
         _sidebarPanes.RowDefinitions.Add(new RowDefinition
         {
             Height = new GridLength(1, GridUnitType.Star), MinHeight = MinimumNavigationTreeHeight,

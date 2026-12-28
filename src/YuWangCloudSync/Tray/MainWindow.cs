@@ -2078,6 +2078,7 @@ internal sealed partial class MainWindow : Window
         _fileSelectionAnchor = anchorTag is null ? null : rows.FirstOrDefault(row => Equals(row.Tag, anchorTag));
         _visibleCount = rows.Length;
         UpdateEmptyState(filter);
+        AnimateFileListEntrance();
         UpdateCommandStates();
         QueueDragPreparation();
         TraceUiStage($"文件列表更新完成：Visible={rows.Length}");
@@ -2227,7 +2228,7 @@ internal sealed partial class MainWindow : Window
             return;
         }
 
-        _emptyState.Visibility = Visibility.Visible;
+        ShowWithFade(_emptyState);
         _columnsHeader.Visibility = hasFolder && _currentItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!hasFolder)
         {
@@ -2927,7 +2928,7 @@ internal sealed partial class MainWindow : Window
         var caption = $"上传到“{_currentFolder!.Name}”";
         args.DragUIOverride.Caption = caption;
         _dropText.Text = $"释放以{caption}";
-        _dropOverlay.Visibility = Visibility.Visible;
+        ShowWithFade(_dropOverlay);
     }
 
     private void OnFileListPointerPressed(object sender, PointerRoutedEventArgs args)
