@@ -40,6 +40,7 @@ internal sealed partial class MainWindow
         {
             if (Project<ScrollViewer>(node) is not { } scroll) continue;
             _fileVerticalScroll = scroll;
+            scroll.ViewChanging += OnFileViewChanging;
             _scrollHeightToken = scroll.RegisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty,
                 (_, _) => UpdateVerticalScrollMode(scroll));
             UpdateVerticalScrollMode(scroll);
@@ -50,6 +51,7 @@ internal sealed partial class MainWindow
     private void DetachFileScrollViewer()
     {
         EndMarquee(cancel: true);
+        if (_fileVerticalScroll is { } scroll) scroll.ViewChanging -= OnFileViewChanging;
         _fileVerticalScroll?.UnregisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, _scrollHeightToken);
         _fileVerticalScroll = null;
     }

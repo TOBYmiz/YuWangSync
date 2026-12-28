@@ -737,7 +737,15 @@ internal sealed partial class MainWindow : Window
         _dragIntentTimer.Tick += (_, _) => CheckDragIntent();
         _dragProgressTimer.Tick += (_, _) => UpdateDragPreparationProgress();
         _touchHoldTimer.Tick += (_, _) => ArmTouchDrag();
-        _touchDragTracker.Tick += (_, _) => PollTouchDragContact();
+        _touchDragTracker.Tick += (_, _) =>
+        {
+            if (_touchHoldArmed) PollMenuDrag();
+            else PollTouchDragContact();
+        };
+        _itemMenu.Closed += (_, _) =>
+        {
+            if (_touchHoldArmed && _touchPointer is { } pointer) EndTouchContact(pointer);
+        };
         _items.AddHandler(UIElement.PointerMovedEvent,
             new PointerEventHandler((_, args) =>
             {
@@ -766,6 +774,7 @@ internal sealed partial class MainWindow : Window
         _fileSurface.Children.Add(_items);
         AttachMarquee();
         _fileScroller.Content = _fileSurface;
+        _fileScroller.ViewChanging += OnFileViewChanging;
         _fileScroller.RegisterPropertyChangedCallback(ScrollViewer.ScrollableWidthProperty, (_, _) =>
         {
             var overflow = _fileScroller.ScrollableWidth > 0;
@@ -2589,25 +2598,23 @@ internal sealed partial class MainWindow : Window
     {
         if (args.Handled) return;
         args.Handled = true;
-        if (_touchDragging) return;
-        RunContextMenu(() =>
+        if (_touchDragging || _touchHoldArmed) return;
+        if (_touchPointer?.PointerDeviceType == PointerDeviceType.Touch && ReferenceEquals(container, _dragSourceRow))
         {
-            if (_busyNow || _isClosed || _currentFolder is null || container.Tag is not YuWangItem) return;
-            _itemMenu.Hide();
-            if (!container.IsSelected)
-            {
-                if (_items.SelectionMode == ListViewSelectionMode.Single)
-                    _items.SelectedItem = container;
-                else
-                {
-                    _items.SelectedItems.Clear();
-                    _items.SelectedItems.Add(container);
-                }
-            }
-            _itemMenuTarget = GetSelectionTarget();
-            UpdateCommandStates();
-            ShowContextMenu(_itemMenu, container, args);
-        });
+            ArmTouchDrag();
+            return;
+        }
+        RunContextMenu(() => ShowFileMenu(container, () => ShowContextMenu(_itemMenu, container, args)));
+    }
+
+    private void ShowFileMenu(ListViewItem container, Action show)
+    {
+        if (_busyNow || _isClosed || _currentFolder is null || container.Tag is not YuWangItem) return;
+        _itemMenu.Hide();
+        SelectDragSource(container);
+        _itemMenuTarget = GetSelectionTarget();
+        UpdateCommandStates();
+        show();
     }
 
     private void OnNavigationContextRequested(UIElement sender, ContextRequestedEventArgs args)
@@ -2944,6 +2951,7 @@ internal sealed partial class MainWindow : Window
         _dragPressPosition = NativeFileDrag.CursorPosition;
         if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch)
         {
+            _touchPressOffsets = FileScrollOffsets;
             _touchStart = point.Position;
             _touchHoldTimer.Start();
         }

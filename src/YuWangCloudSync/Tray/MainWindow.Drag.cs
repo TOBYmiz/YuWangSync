@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Input;
 using YuWangCloudSync.CloudFiles;
@@ -271,6 +272,7 @@ internal sealed partial class MainWindow
         _touchPointer = args.Pointer;
         var state = TouchPointerHook.BindXamlPointer(args.Pointer.PointerId, out var nativePosition, out var detail);
         var position = state == PointerContact.InContact ? nativePosition : ToScreenPixels(args);
+        _touchPressPixels = position;
         NativeFileDrag.BeginTouchContact(position);
         ReportDragDiagnostic($"Touch contact bound; pointer={args.Pointer.PointerId}; native={state}; {detail}; position={position}");
     }
@@ -417,23 +419,88 @@ internal sealed partial class MainWindow
     private const double HeldDragThreshold = 4;
     private Windows.Foundation.Point _touchStart;
     private bool _touchHoldArmed;
+    private (int X, int Y) _touchPressPixels;
+    private (int X, int Y)? _menuTouchPixels;
+    private (double X, double Y) _touchPressOffsets;
+
+    private (double X, double Y) FileScrollOffsets =>
+        (_fileScroller.HorizontalOffset, _fileVerticalScroll?.VerticalOffset ?? 0);
+
+    // Direct manipulation can consume pointer moves. Once either viewer pans,
+    // drop the candidate for this contact even if it scrolls back to the start.
+    private void OnFileViewChanging(object sender, ScrollViewerViewChangingEventArgs args)
+    {
+        if (_touchDragging || _touchPointer is not { PointerDeviceType: PointerDeviceType.Touch } pointer) return;
+        var moved = ReferenceEquals(sender, _fileScroller)
+            ? args.NextView.HorizontalOffset != _touchPressOffsets.X
+            : args.NextView.VerticalOffset != _touchPressOffsets.Y;
+        if (moved) CancelScrollingHold(pointer);
+    }
+
+    private void CancelScrollingHold(Pointer pointer)
+    {
+        _pendingRowMarquee = null;
+        _fileSelectionGesture = null;
+        EndTouchContact(pointer);
+    }
 
     private void ArmTouchDrag()
     {
         _touchHoldTimer.Stop();
-        if (_touchPointer is not { PointerDeviceType: PointerDeviceType.Touch, IsInContact: true }
+        if (_touchPointer is not { PointerDeviceType: PointerDeviceType.Touch, IsInContact: true } pointer
             || _dragSourceRow is not { IsLoaded: true } row || _isClosed || _busyNow || _touchDragging) return;
+        var state = TouchPointerHook.Read(out var position, out _);
+        var tolerance = TouchHoldTolerance * (_root.XamlRoot?.RasterizationScale ?? 1);
+        if (FileScrollOffsets != _touchPressOffsets || state == PointerContact.Lifted
+            || (state == PointerContact.InContact && (Math.Abs(position.X - _touchPressPixels.X) > tolerance
+                || Math.Abs(position.Y - _touchPressPixels.Y) > tolerance)))
+        {
+            CancelScrollingHold(pointer);
+            return;
+        }
         // Drift while settling the finger must not count as movement after the hold.
         _touchStart = _dragPointer?.Position ?? _touchStart;
-        _touchHoldArmed = true;
         _pendingRowMarquee = null;
         row.CancelDirectManipulations();
+        if (_touchPointer?.PointerId != pointer.PointerId) return;
+        RunContextMenu(() => ShowFileMenu(row, () =>
+        {
+            var anchor = _items.TransformToVisual(row).TransformPoint(_touchStart);
+            _itemMenu.ShowAt(row, new FlyoutShowOptions { Position = anchor });
+            if (_touchPointer?.PointerId != pointer.PointerId) return;
+            _menuTouchPixels = state == PointerContact.InContact ? position : null;
+            _touchHoldArmed = true;
+            _touchDragTracker.Start();
+        }));
+    }
+
+    // The menu popup can take routed moves away from the row. Follow only the
+    // original finger; lifting it leaves the menu open for normal commands.
+    private void PollMenuDrag()
+    {
+        if (_touchPointer is not { } pointer) { ResetTouchHold(); return; }
+        var state = TouchPointerHook.Read(out var position, out _);
+        if (state == PointerContact.Lifted || !_itemMenu.IsOpen || FileScrollOffsets != _touchPressOffsets)
+        {
+            EndTouchContact(pointer);
+            return;
+        }
+        if (state != PointerContact.InContact) return;
+        var start = _menuTouchPixels ??= position;
+        var threshold = HeldDragThreshold * (_root.XamlRoot?.RasterizationScale ?? 1);
+        if (Math.Abs(position.X - start.X) > threshold || Math.Abs(position.Y - start.Y) > threshold)
+            StartContactDrag();
     }
 
     private bool HandleTouchDragMove(PointerRoutedEventArgs args)
     {
         if (args.Pointer.PointerDeviceType != PointerDeviceType.Touch) return false;
         if (_touchPointer?.PointerId != args.Pointer.PointerId || _dragSourceRow is null || _touchDragging) return true;
+        if (FileScrollOffsets != _touchPressOffsets)
+        {
+            CancelScrollingHold(args.Pointer);
+            return true;
+        }
         var point = args.GetCurrentPoint(_items);
         var tolerance = _touchHoldArmed ? HeldDragThreshold : TouchHoldTolerance;
         if (!point.IsInContact || (Math.Abs(point.Position.X - _touchStart.X) <= tolerance
@@ -451,6 +518,8 @@ internal sealed partial class MainWindow
     private void ResetTouchHold()
     {
         _touchHoldTimer.Stop();
+        if (_touchHoldArmed) _touchDragTracker.Stop();
+        _menuTouchPixels = null;
         _touchHoldArmed = false;
     }
 
@@ -466,6 +535,7 @@ internal sealed partial class MainWindow
         if (_touchPointer is not { } pointer || !NativeFileDrag.IsTouchContactActive || !NativeFileDrag.IsLeftButtonDown
             || _dragSourceRow is not { Tag: YuWangItem item } row || _isClosed || _busyNow || _currentFolder is null)
             return;
+        if (pointer.PointerDeviceType == PointerDeviceType.Touch && (!_touchHoldArmed || !_itemMenu.IsOpen)) return;
         ResetTouchHold();
         _fileSelectionGesture = null;
         _dragSourceRow = null;
