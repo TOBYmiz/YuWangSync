@@ -413,6 +413,8 @@ internal sealed partial class MainWindow
     // A quick swipe belongs to scrolling or marquee selection. Once held, the
     // same row can start an OLE drag regardless of either scroll extent.
     private readonly DispatcherTimer _touchHoldTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private const double TouchHoldTolerance = 12;
+    private const double HeldDragThreshold = 4;
     private Windows.Foundation.Point _touchStart;
     private bool _touchHoldArmed;
 
@@ -421,6 +423,8 @@ internal sealed partial class MainWindow
         _touchHoldTimer.Stop();
         if (_touchPointer is not { PointerDeviceType: PointerDeviceType.Touch, IsInContact: true }
             || _dragSourceRow is not { IsLoaded: true } row || _isClosed || _busyNow || _touchDragging) return;
+        // Drift while settling the finger must not count as movement after the hold.
+        _touchStart = _dragPointer?.Position ?? _touchStart;
         _touchHoldArmed = true;
         _pendingRowMarquee = null;
         row.CancelDirectManipulations();
@@ -431,8 +435,9 @@ internal sealed partial class MainWindow
         if (args.Pointer.PointerDeviceType != PointerDeviceType.Touch) return false;
         if (_touchPointer?.PointerId != args.Pointer.PointerId || _dragSourceRow is null || _touchDragging) return true;
         var point = args.GetCurrentPoint(_items);
-        if (!point.IsInContact || (Math.Abs(point.Position.X - _touchStart.X) < TouchMarqueeThreshold
-            && Math.Abs(point.Position.Y - _touchStart.Y) < TouchMarqueeThreshold)) return true;
+        var tolerance = _touchHoldArmed ? HeldDragThreshold : TouchHoldTolerance;
+        if (!point.IsInContact || (Math.Abs(point.Position.X - _touchStart.X) <= tolerance
+            && Math.Abs(point.Position.Y - _touchStart.Y) <= tolerance)) return true;
         if (!_touchHoldArmed)
         {
             EndTouchContact(args.Pointer);

@@ -127,6 +127,8 @@ internal sealed partial class MainWindow
         {
             if (_pendingRowMarquee is { } pending && pending.Pointer.PointerId == args.Pointer.PointerId)
             {
+                // The list sees the move first and releases its hold candidate on a quick swipe.
+                if (_touchPointer?.PointerId == args.Pointer.PointerId && _dragSourceRow is not null) return;
                 var contact = args.GetCurrentPoint(_marqueeLayer);
                 if (!contact.IsInContact) { _pendingRowMarquee = null; return; }
                 if (Math.Abs(contact.Position.X - pending.Start.X) < TouchMarqueeThreshold
