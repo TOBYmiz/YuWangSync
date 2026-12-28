@@ -516,7 +516,10 @@ public static class PlaceholderUpdater
         }
 
         var open = CfOpenFileWithOplock(localPath,
-            CF_OPEN_FILE_FLAGS.CF_OPEN_FILE_FLAG_EXCLUSIVE, out var h);
+            CF_OPEN_FILE_FLAGS.CF_OPEN_FILE_FLAG_EXCLUSIVE, out var protectedHandle);
+        // SafeHCFFILE owns the protected handle and calls CfCloseHandle on disposal.
+        // Closing the raw handle separately would let the finalizer close it a second time.
+        using var h = protectedHandle;
         if (open.Failed)
         {
             lockConflict = IsDehydrateLockConflict(open);
@@ -544,12 +547,6 @@ public static class PlaceholderUpdater
         {
             log?.Invoke($"[DEHY] 脱水异常: {ex.Message} path={localPath}");
             return false;
-        }
-        finally
-        {
-            // 只能用 CfCloseHandle 关闭 CfOpenFileWithOplock 返回的句柄，
-            // 混用 Win32 CloseHandle 会破坏 cfapi 内部状态。
-            CfCloseHandle(h);
         }
     }
 
