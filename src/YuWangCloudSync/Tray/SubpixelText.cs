@@ -117,14 +117,14 @@ internal static unsafe class SubpixelText
     private static nint CreateRendererTable()
     {
         var table = (nint*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(SubpixelText), 11 * sizeof(nint));
-        table[0] = (nint)(delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)QueryInterface;
-        table[1] = table[2] = (nint)(delegate* unmanaged[Stdcall]<nint, uint>)Reference;
-        table[3] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, int*, int>)SnappingDisabled;
-        table[4] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, float*, int>)Transform;
-        table[5] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, float*, int>)PixelsPerDip;
-        table[6] = (nint)(delegate* unmanaged[Stdcall]<nint, Target*, float, float, int, nint, nint, nint, int>)DrawGlyphRun;
-        table[7] = table[8] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, float, float, nint, nint, int>)Decoration;
-        table[9] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, float, float, nint, int, int, nint, int>)InlineObject;
+        table[0] = (nint)(delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)&QueryInterface;
+        table[1] = table[2] = (nint)(delegate* unmanaged[Stdcall]<nint, uint>)&Reference;
+        table[3] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, int*, int>)&SnappingDisabled;
+        table[4] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, float*, int>)&Transform;
+        table[5] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, float*, int>)&PixelsPerDip;
+        table[6] = (nint)(delegate* unmanaged[Stdcall]<nint, Target*, float, float, int, nint, nint, nint, int>)&DrawGlyphRun;
+        table[7] = table[8] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, float, float, nint, nint, int>)&Decoration;
+        table[9] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, float, float, nint, int, int, nint, int>)&InlineObject;
         // The singleton COM object and vtable share the type's lifetime.
         table[10] = (nint)table;
         return (nint)(table + 10);
