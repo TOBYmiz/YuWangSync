@@ -12,11 +12,12 @@ namespace YuWangCloudSync.Tray;
 internal static class SubpixelText
 {
     private const uint ClearTypeNaturalQuality = 6;
-    private const uint SingleLine = 0x20, VerticalCenter = 4, NoPrefix = 0x800, EndEllipsis = 0x8000;
+    private const uint SingleLine = 0x20, VerticalCenter = 4, NoPrefix = 0x800, CalcRect = 0x400;
 
     internal static unsafe WriteableBitmap? Render(TextBlock text, double scale)
     {
-        if (text.Foreground is not SolidColorBrush ink || ink.Color.A == 0 ||
+        if (text.IsTextTrimmed || text.CharacterSpacing != 0 ||
+            text.Foreground is not SolidColorBrush ink || ink.Color.A == 0 ||
             text.TextWrapping != TextWrapping.NoWrap || text.FlowDirection != FlowDirection.LeftToRight ||
             text.TextAlignment is not (TextAlignment.Left or TextAlignment.Right or TextAlignment.Center) ||
             string.IsNullOrWhiteSpace(text.Text) || text.Text.Length > 1024) return null;
@@ -48,16 +49,22 @@ internal static class SubpixelText
             pixels.Fill(dark ? (byte)0 : (byte)255);
             SetBkMode(dc, 1);
             SetTextColor(dc, dark ? 0xffffffu : 0u);
-            var flags = SingleLine | VerticalCenter | NoPrefix;
-            if (text.TextAlignment == TextAlignment.Right) flags |= 2;
-            if (text.TextAlignment == TextAlignment.Center) flags |= 1;
-            if (text.TextTrimming == TextTrimming.CharacterEllipsis) flags |= EndEllipsis;
-            var bounds = new Rect { Right = width, Bottom = height };
             if (MixedText.GetGaps(text) is { } gaps)
             {
                 if (!DrawSpaced(dc, text, gaps, scale, width, height)) return null;
             }
-            else if (DrawTextW(dc, text.Text, text.Text.Length, ref bounds, flags) == 0) return null;
+            else
+            {
+                // WinUI owns ellipsis. GDI can round advances differently even for a
+                // short, fully visible label, so only overlay a complete line.
+                var source = text.Text;
+                if (!TryMeasure(dc, source, height, out var advance) || advance > width) return null;
+                var flags = SingleLine | VerticalCenter | NoPrefix;
+                if (text.TextAlignment == TextAlignment.Right) flags |= 2;
+                if (text.TextAlignment == TextAlignment.Center) flags |= 1;
+                var bounds = new Rect { Right = width, Bottom = height };
+                if (DrawTextW(dc, source, source.Length, ref bounds, flags) == 0) return null;
+            }
             if (!GdiFlush()) return null;
 
             // A transparent WinUI image has only one alpha channel. Keep the
@@ -101,11 +108,17 @@ internal static class SubpixelText
         }
     }
 
+    private static bool TryMeasure(nint dc, string value, int height, out int width)
+    {
+        var size = new Rect();
+        var measured = DrawTextW(dc, value, value.Length, ref size, SingleLine | NoPrefix | CalcRect);
+        width = size.Right;
+        return measured > 0 && size.Bottom <= height;
+    }
+
     private static bool DrawSpaced(nint dc, TextBlock text, List<int> gaps, double scale, int width, int height)
     {
-        // Let WinUI handle trimming; an ellipsis on an individual fragment is incorrect.
-        if (text.IsTextTrimmed || text.CharacterSpacing != 0) return false;
-        const uint measure = 0x400, flags = SingleLine | NoPrefix;
+        const uint flags = SingleLine | NoPrefix;
         var source = text.Text;
         var parts = new (string Text, double Left)[gaps.Count + 1];
         double gap = text.FontSize * scale * PanguSpacing.Tracking / 1000;
@@ -115,11 +128,10 @@ internal static class SubpixelText
         {
             int end = i < gaps.Count ? gaps[i] : source.Length;
             var part = source[start..end];
-            var size = new Rect();
-            if (DrawTextW(dc, part, part.Length, ref size, flags | measure) == 0) return false;
+            if (!TryMeasure(dc, part, height, out var partWidth)) return false;
             if (i > 0) advance += gap;
             parts[i] = (part, advance);
-            advance += size.Right;
+            advance += partWidth;
             if (advance > width) return false;
             start = end;
         }
