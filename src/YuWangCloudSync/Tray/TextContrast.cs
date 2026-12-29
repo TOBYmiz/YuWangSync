@@ -23,14 +23,6 @@ internal static class TextContrast
     private static bool _enabled;
     private static readonly UISettings Settings = new();
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern nint GetModuleHandleW(string name);
-
-    // Only inspect this process. Respect both loader-only and core DLLs.
-    private static bool MacTypeLoaded() =>
-        GetModuleHandleW("MacType64.dll") != 0 || GetModuleHandleW("MacType64.Core.dll") != 0 ||
-        GetModuleHandleW("MacType.dll") != 0 || GetModuleHandleW("MacType.Core.dll") != 0;
-
     internal static void Watch(FrameworkElement root) => root.Loaded += OnLoaded;
 
     internal static Grid Host(TextBlock text)
@@ -50,7 +42,7 @@ internal static class TextContrast
 
     private static void Visit(UIElement element)
     {
-        // Spacing also applies to native text when MacType or accessibility settings are active.
+        // Spacing also applies to native text when accessibility settings are active.
         if (element is TextBlock block) MixedText.Watch(block);
         switch (element)
         {
@@ -90,8 +82,7 @@ internal static class TextContrast
 
     private static void CheckRenderer()
     {
-        var macType = MacTypeLoaded();
-        var enabled = !macType && !WinUiWindowChrome.IsHighContrast() && Settings.TextScaleFactor == 1;
+        var enabled = !WinUiWindowChrome.IsHighContrast() && Settings.TextScaleFactor == 1;
         if (_enabled == enabled)
         {
             if (enabled)
@@ -101,7 +92,7 @@ internal static class TextContrast
             return;
         }
         _enabled = enabled;
-        Serilog.Log.Debug("次像素文字渲染：{Enabled}，MacType 已加载：{MacType}", enabled, macType);
+        Serilog.Log.Debug("DirectWrite 文字增强：{Enabled}", enabled);
         foreach (var (text, label) in Labels)
             if (enabled) QueueRefresh(text, label);
             else Restore(text, label);
